@@ -5,7 +5,7 @@ console.log('Server starting...');
 
 import express from 'express';
 import cors from 'cors';
-import { googleSheetsService } from './src/services/googleSheetsService';
+import { googleSheetsService } from './src/services/googleSheetsService.js';
 
 const app = express();
 const PORT = 3000;
