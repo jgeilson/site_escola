@@ -1,15 +1,40 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { GraduationCap, Lock, User, ArrowRight } from 'lucide-react';
+import { GraduationCap, Lock, User, ArrowRight, Loader2 } from 'lucide-react';
 
 export default function StudentArea() {
   const navigate = useNavigate();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Simulação de login bem-sucedido
-    navigate('/dashboard/estudante');
+    setIsLoading(true);
+    setError(null);
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, role: 'estudante' }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok && data.success) {
+        localStorage.setItem('user', JSON.stringify(data.user));
+        navigate('/dashboard/estudante');
+      } else {
+        setError(data.error || 'Falha na autenticação');
+      }
+    } catch (err: any) {
+      console.error('Login connection error:', err);
+      setError(`Erro ao conectar com o servidor: ${err.message}. Verifique as variáveis na Vercel.`);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -31,6 +56,11 @@ export default function StudentArea() {
           </div>
 
           <form className="space-y-6" onSubmit={handleLogin}>
+            {error && (
+              <div className="p-3 bg-red-50 border border-red-100 text-red-600 text-sm font-medium rounded-xl">
+                {error}
+              </div>
+            )}
             <div className="space-y-2">
               <label className="text-sm font-bold text-slate-700 ml-1">Usuário / Matrícula</label>
               <div className="relative">
@@ -39,8 +69,11 @@ export default function StudentArea() {
                 </div>
                 <input
                   type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
                   className="w-full pl-12 pr-4 py-4 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all text-slate-900"
-                  placeholder="Digite qualquer coisa para testar"
+                  placeholder="Seu usuário"
+                  required
                 />
               </div>
             </div>
@@ -56,8 +89,11 @@ export default function StudentArea() {
                 </div>
                 <input
                   type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   className="w-full pl-12 pr-4 py-4 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all text-slate-900"
                   placeholder="••••••••"
+                  required
                 />
               </div>
             </div>
@@ -67,12 +103,22 @@ export default function StudentArea() {
                 <input type="checkbox" id="remember" className="rounded border-slate-300 text-primary focus:ring-primary" />
                 <label htmlFor="remember" className="text-sm text-slate-600">Lembrar acesso</label>
               </div>
-              <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded uppercase tracking-tighter">Modo Simulação Ativo</span>
+              <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded uppercase tracking-tighter">Acesso Real</span>
             </div>
 
-            <button type="submit" className={`w-full py-4 rounded-xl text-white font-bold shadow-xl transition-all flex items-center justify-center gap-2 group bg-primary hover:opacity-90`}>
-              Entrar no Portal (Demo)
-              <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
+            <button 
+              type="submit" 
+              disabled={isLoading}
+              className={`w-full py-4 rounded-xl text-white font-bold shadow-xl transition-all flex items-center justify-center gap-2 group bg-primary hover:opacity-90 disabled:opacity-50`}
+            >
+              {isLoading ? (
+                <Loader2 size={20} className="animate-spin" />
+              ) : (
+                <>
+                  Entrar no Portal
+                  <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
+                </>
+              )}
             </button>
           </form>
 

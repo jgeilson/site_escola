@@ -33,9 +33,8 @@ export default function ManagementArea() {
       }
     } catch (err: any) {
       console.error('Login connection error:', err);
-      setError(err.message === 'O servidor não retornou um JSON válido.' 
-        ? err.message 
-        : 'Erro ao conectar com o servidor. Verifique se as variáveis de ambiente estão configuradas.');
+      const errorMessage = err.message || 'Erro desconhecido';
+      setError(`Erro ao conectar com o servidor: ${errorMessage}. Verifique se as variáveis de ambiente estão configuradas no painel da Vercel.`);
     } finally {
       setIsLoading(false);
     }

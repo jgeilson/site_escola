@@ -32,7 +32,8 @@ export default function TeacherArea() {
       }
     } catch (err: any) {
       console.error('Login connection error:', err);
-      setError('Erro ao conectar com o servidor.');
+      const errorMessage = err.message || 'Erro desconhecido';
+      setError(`Erro ao conectar com o servidor: ${errorMessage}. Verifique as variáveis no painel da Vercel.`);
     } finally {
       setIsLoading(false);
     }

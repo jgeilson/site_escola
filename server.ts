@@ -13,7 +13,7 @@ app.use(cors());
 app.use(express.json());
 
 // API Routes
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
   const envStatus = {
     auth: {
       email: !!process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ? 'OK' : 'MISSING',
@@ -26,7 +26,25 @@ app.get('/api/health', (req, res) => {
       grades: !!process.env.GOOGLE_SHEET_ID_GRADES ? 'OK' : 'MISSING',
     }
   };
-  res.json({ status: 'ok', message: 'Server is running', envStatus });
+
+  let googleAuthTest = 'NOT_TESTED';
+  try {
+    if (envStatus.auth.email === 'OK' && envStatus.auth.key === 'OK') {
+      await googleSheetsService.getRows(process.env.GOOGLE_SHEET_ID_USERS || '', 'Users!A1:A1');
+      googleAuthTest = 'SUCCESS';
+    }
+  } catch (err: any) {
+    googleAuthTest = `FAILED: ${err.message}`;
+  }
+
+  res.json({ 
+    status: 'ok', 
+    message: 'Server is running', 
+    envStatus,
+    googleAuthTest,
+    vercel: !!process.env.VERCEL,
+    node_env: process.env.NODE_ENV
+  });
 });
 
 // Auth Login
@@ -173,16 +191,12 @@ async function setupVite() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    // In production, serve static files from dist
-    app.use(express.static('dist'));
-    app.get('*', (req, res) => {
-      res.sendFile('index.html', { root: 'dist' });
-    });
   }
 }
 
-setupVite();
+if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
+  setupVite();
+}
 
 // Only listen if not running on Vercel
 if (!process.env.VERCEL) {
