@@ -29,8 +29,13 @@ app.get(['/api/health', '/api/heath'], async (req, res) => {
   };
 
   let googleAuthTest = 'NOT_TESTED';
+  let keyDetails = 'N/A';
+  
   try {
     if (envStatus.auth.email === 'OK' && envStatus.auth.key === 'OK') {
+      const key = process.env.GOOGLE_PRIVATE_KEY || '';
+      keyDetails = `Length: ${key.length}, HasHeaders: ${key.includes('BEGIN PRIVATE KEY')}, HasEscapedNewlines: ${key.includes('\\n')}`;
+      
       // Test connection with a very small request
       await googleSheetsService.getRows(process.env.GOOGLE_SHEET_ID_USERS || '', 'Users!A1:A1');
       googleAuthTest = 'SUCCESS';
@@ -45,6 +50,7 @@ app.get(['/api/health', '/api/heath'], async (req, res) => {
     message: 'Server is running', 
     envStatus,
     googleAuthTest,
+    keyDetails,
     vercel: !!process.env.VERCEL,
     node_env: process.env.NODE_ENV,
     timestamp: new Date().toISOString()
@@ -191,23 +197,23 @@ app.get('/api/student/grades/:username', async (req, res) => {
 async function setupVite() {
   if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
     try {
+      console.log('Integrating Vite middleware...');
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
         server: { middlewareMode: true },
         appType: 'spa',
       });
       app.use(vite.middlewares);
-      console.log('Vite middleware integrated');
+      console.log('Vite middleware integrated successfully');
     } catch (e) {
       console.warn('Vite not found or failed to load, skipping middleware');
     }
   }
 }
 
-async function startServer() {
-  await setupVite();
-
-  // 404 Handler (only if not handled by Vite)
+// Add 404 and Error handlers
+const addFinalHandlers = () => {
+  // 404 Handler
   app.use((req, res) => {
     if (req.path.startsWith('/api')) {
       return res.status(404).json({ 
@@ -216,7 +222,7 @@ async function startServer() {
         suggestion: req.path.includes('heath') ? 'Você quis dizer /api/health?' : undefined
       });
     }
-    // For non-API routes, if we are here and Vite didn't handle it, it's a real 404 or we need to serve index.html
+    // For non-API routes, if we are here and Vite didn't handle it, it's a real 404
     res.status(404).send('Not Found');
   });
 
@@ -229,15 +235,19 @@ async function startServer() {
       stack: process.env.NODE_ENV === 'development' ? err.stack : undefined
     });
   });
+};
 
-  // Only listen if not running on Vercel
-  if (!process.env.VERCEL) {
+// Startup logic
+if (!process.env.VERCEL) {
+  setupVite().then(() => {
+    addFinalHandlers();
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Server running on http://localhost:${PORT}`);
     });
-  }
+  });
+} else {
+  // On Vercel, handlers are added immediately
+  addFinalHandlers();
 }
-
-startServer();
 
 export default app;
