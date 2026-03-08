@@ -2,7 +2,6 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import cors from 'cors';
 import { googleSheetsService } from './src/services/googleSheetsService';
 
@@ -30,11 +29,13 @@ app.get('/api/health', async (req, res) => {
   let googleAuthTest = 'NOT_TESTED';
   try {
     if (envStatus.auth.email === 'OK' && envStatus.auth.key === 'OK') {
+      // Test connection with a very small request
       await googleSheetsService.getRows(process.env.GOOGLE_SHEET_ID_USERS || '', 'Users!A1:A1');
       googleAuthTest = 'SUCCESS';
     }
   } catch (err: any) {
     googleAuthTest = `FAILED: ${err.message}`;
+    console.error('Health check Google Auth failed:', err);
   }
 
   res.json({ 
@@ -43,7 +44,8 @@ app.get('/api/health', async (req, res) => {
     envStatus,
     googleAuthTest,
     vercel: !!process.env.VERCEL,
-    node_env: process.env.NODE_ENV
+    node_env: process.env.NODE_ENV,
+    timestamp: new Date().toISOString()
   });
 });
 
@@ -183,14 +185,29 @@ app.get('/api/student/grades/:username', async (req, res) => {
   }
 });
 
+// Error handling middleware to ensure we always return JSON
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  console.error('Unhandled Error:', err);
+  res.status(500).json({
+    error: 'Erro interno do servidor',
+    message: err.message,
+    stack: process.env.NODE_ENV === 'development' ? err.stack : undefined
+  });
+});
+
 // Vite middleware for development
 async function setupVite() {
   if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
+    try {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } catch (e) {
+      console.warn('Vite not found or failed to load, skipping middleware');
+    }
   }
 }
 

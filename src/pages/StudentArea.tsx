@@ -21,7 +21,15 @@ export default function StudentArea() {
         body: JSON.stringify({ username, password, role: 'estudante' }),
       });
 
-      const data = await response.json();
+      let data;
+      const contentType = response.headers.get('content-type');
+      if (contentType && contentType.includes('application/json')) {
+        data = await response.json();
+      } else {
+        const text = await response.text();
+        console.error('Non-JSON response:', text);
+        throw new Error(`O servidor retornou um formato inesperado (${response.status}). Verifique os logs da Vercel.`);
+      }
 
       if (response.ok && data.success) {
         localStorage.setItem('user', JSON.stringify(data.user));
