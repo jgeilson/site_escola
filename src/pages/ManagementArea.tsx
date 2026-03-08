@@ -17,7 +17,12 @@ export default function ManagementArea() {
         body: JSON.stringify({ username, password, role: 'gestao' }),
       });
 
-      const data = await response.json();
+      let data;
+      try {
+        data = await response.json();
+      } catch (e) {
+        throw new Error('O servidor não retornou um JSON válido.');
+      }
 
       if (response.ok && data.success) {
         // Store user info in localStorage for the session
@@ -26,8 +31,11 @@ export default function ManagementArea() {
       } else {
         setError(data.error || 'Falha na autenticação');
       }
-    } catch (err) {
-      setError('Erro ao conectar com o servidor');
+    } catch (err: any) {
+      console.error('Login connection error:', err);
+      setError(err.message === 'O servidor não retornou um JSON válido.' 
+        ? err.message 
+        : 'Erro ao conectar com o servidor. Verifique se as variáveis de ambiente estão configuradas.');
     } finally {
       setIsLoading(false);
     }

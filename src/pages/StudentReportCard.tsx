@@ -1,15 +1,42 @@
+import { useState, useEffect } from 'react';
 import DashboardLayout from '../components/DashboardLayout';
-import { FileText, Download, TrendingUp } from 'lucide-react';
+import { FileText, Download, TrendingUp, Loader2 } from 'lucide-react';
 
 export default function StudentReportCard() {
-  const grades = [
-    { subject: 'Matemática', b1: '8.5', b2: '9.0', b3: '8.8', b4: '-', final: '-' },
-    { subject: 'Física', b1: '7.0', b2: '7.5', b3: '7.2', b4: '-', final: '-' },
-    { subject: 'Química', b1: '8.0', b2: '8.2', b3: '8.5', b4: '-', final: '-' },
-    { subject: 'Biologia', b1: '9.2', b2: '9.5', b3: '9.0', b4: '-', final: '-' },
-    { subject: 'Português', b1: '8.8', b2: '8.5', b3: '8.7', b4: '-', final: '-' },
-    { subject: 'História', b1: '9.5', b2: '9.8', b3: '9.6', b4: '-', final: '-' },
-  ];
+  const [grades, setGrades] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchGrades = async () => {
+      try {
+        const userStr = localStorage.getItem('user');
+        if (!userStr) return;
+        const user = JSON.parse(userStr);
+        
+        const response = await fetch(`/api/student/grades/${user.username}`);
+        if (!response.ok) throw new Error('Falha ao buscar notas');
+        const data = await response.json();
+        setGrades(data);
+      } catch (err: any) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchGrades();
+  }, []);
+
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <div className="flex items-center justify-center h-64">
+          <Loader2 className="animate-spin text-primary" size={48} />
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
@@ -23,6 +50,12 @@ export default function StudentReportCard() {
           Baixar PDF
         </button>
       </div>
+
+      {error && (
+        <div className="bg-red-50 text-red-600 p-4 rounded-xl mb-6 font-bold">
+          {error}
+        </div>
+      )}
 
       <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
@@ -39,21 +72,29 @@ export default function StudentReportCard() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
-              {grades.map((item, idx) => (
-                <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
-                  <td className="px-6 py-4 font-bold text-slate-900">{item.subject}</td>
-                  <td className="px-6 py-4 text-slate-600 font-medium">{item.b1}</td>
-                  <td className="px-6 py-4 text-slate-600 font-medium">{item.b2}</td>
-                  <td className="px-6 py-4 text-slate-600 font-medium">{item.b3}</td>
-                  <td className="px-6 py-4 text-slate-400 font-medium">{item.b4}</td>
-                  <td className="px-6 py-4 text-primary font-black">{item.final}</td>
-                  <td className="px-6 py-4">
-                    <span className="px-3 py-1 bg-emerald-100 text-emerald-700 text-[10px] font-black rounded-full uppercase">
-                      Cursando
-                    </span>
+              {grades.length > 0 ? (
+                grades.map((item, idx) => (
+                  <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
+                    <td className="px-6 py-4 font-bold text-slate-900">{item.subject}</td>
+                    <td className="px-6 py-4 text-slate-600 font-medium">{item.b1}</td>
+                    <td className="px-6 py-4 text-slate-600 font-medium">{item.b2}</td>
+                    <td className="px-6 py-4 text-slate-600 font-medium">{item.b3}</td>
+                    <td className="px-6 py-4 text-slate-400 font-medium">{item.b4}</td>
+                    <td className="px-6 py-4 text-primary font-black">{item.final}</td>
+                    <td className="px-6 py-4">
+                      <span className="px-3 py-1 bg-emerald-100 text-emerald-700 text-[10px] font-black rounded-full uppercase">
+                        Cursando
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={7} className="px-6 py-10 text-center text-slate-400 font-medium">
+                    Nenhuma nota encontrada para este aluno.
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>
