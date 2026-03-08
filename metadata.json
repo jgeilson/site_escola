@@ -1,0 +1,5 @@
+{
+  "name": "Colégio Horizonte",
+  "description": "Portal educacional do Colégio Horizonte, oferecendo excelência no Ensino Médio com inovação e tradição.",
+  "requestFramePermissions": ["geolocation"]
+}

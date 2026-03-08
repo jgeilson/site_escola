@@ -1,0 +1,197 @@
+import { ReactNode, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { 
+  LayoutDashboard, 
+  FileText, 
+  Calendar, 
+  Clock, 
+  Bell, 
+  AlertTriangle, 
+  LogOut, 
+  Menu,
+  X,
+  ChevronRight
+} from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+
+interface DashboardLayoutProps {
+  children: ReactNode;
+  role?: 'estudante' | 'docente' | 'gestao';
+  userName?: string;
+  userMeta?: string;
+}
+
+export default function DashboardLayout({ 
+  children, 
+  role = 'estudante', 
+  userName = 'João Silva', 
+  userMeta = '3º Ano A' 
+}: DashboardLayoutProps) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  const studentMenu = [
+    { name: 'Painel Geral', path: '/dashboard/estudante', icon: LayoutDashboard },
+    { name: 'Boletim Escolar', path: '/dashboard/estudante/boletim', icon: FileText },
+    { name: 'Frequência', path: '/dashboard/estudante/frequencia', icon: Calendar },
+    { name: 'Horários', path: '/dashboard/estudante/horarios', icon: Clock },
+    { name: 'Ocorrências', path: '/dashboard/estudante/ocorrencias', icon: AlertTriangle },
+  ];
+
+  const teacherMenu = [
+    { name: 'Painel Geral', path: '/dashboard/docente', icon: LayoutDashboard },
+    { name: 'Diário de Classe', path: '/dashboard/docente/diario', icon: FileText },
+    { name: 'Planos de Aula', path: '/dashboard/docente/planos', icon: Calendar },
+    { name: 'Ocorrências', path: '/dashboard/docente/ocorrencias', icon: AlertTriangle },
+  ];
+
+  const managementMenu = [
+    { name: 'Painel Geral', path: '/dashboard/gestao', icon: LayoutDashboard },
+    { name: 'Relatórios', path: '/dashboard/gestao/relatorios', icon: FileText },
+    { name: 'Ocorrências', path: '/dashboard/gestao/ocorrencias', icon: AlertTriangle },
+    { name: 'Relatório de Ocorrências', path: '/dashboard/gestao/relatorio-ocorrencias', icon: FileText },
+  ];
+
+  const menus = {
+    estudante: studentMenu,
+    docente: teacherMenu,
+    gestao: managementMenu,
+  };
+
+  const menuItems = menus[role];
+
+  const colors = {
+    estudante: 'bg-primary',
+    docente: 'bg-emerald-600',
+    gestao: 'bg-slate-800',
+  };
+
+  const portalNames = {
+    estudante: 'Portal Aluno',
+    docente: 'Portal Docente',
+    gestao: 'Portal Gestão',
+  };
+
+  const SidebarContent = () => (
+    <div className="flex flex-col h-full">
+      <div className="p-6 border-b border-slate-100">
+        <Link to="/" className="flex items-center gap-2 text-primary group">
+          <div className={`size-8 ${colors[role]} rounded-lg flex items-center justify-center text-white group-hover:rotate-12 transition-transform`}>
+            <LayoutDashboard size={18} />
+          </div>
+          <span className="font-black text-slate-900">{portalNames[role]}</span>
+        </Link>
+      </div>
+      
+      <nav className="flex-1 p-4 space-y-1">
+        {menuItems.map((item) => {
+          const isActive = location.pathname === item.path;
+          return (
+            <Link
+              key={item.path}
+              to={item.path}
+              onClick={() => setIsMobileMenuOpen(false)}
+              className={`flex items-center gap-3 p-3 rounded-xl font-bold transition-all ${
+                isActive 
+                  ? `${colors[role]} text-white shadow-lg` 
+                  : 'text-slate-500 hover:bg-slate-50 hover:text-primary'
+              }`}
+            >
+              <item.icon size={20} />
+              {item.name}
+              {isActive && <ChevronRight size={16} className="ml-auto" />}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="p-4 border-t border-slate-100">
+        <button 
+          onClick={() => navigate(`/${role}`)}
+          className="w-full flex items-center gap-3 p-3 rounded-xl text-red-600 hover:bg-red-50 font-bold transition-colors"
+        >
+          <LogOut size={20} />
+          Sair do Portal
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
+      {/* Mobile Header */}
+      <header className="lg:hidden bg-white border-b border-slate-200 p-4 flex items-center justify-between sticky top-0 z-40">
+        <Link to="/" className="flex items-center gap-2 text-primary">
+          <LayoutDashboard size={24} />
+          <span className="font-black text-slate-900">{portalNames[role]}</span>
+        </Link>
+        <button 
+          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+          className="p-2 text-slate-600"
+        >
+          {isMobileMenuOpen ? <X size={28} /> : <Menu size={28} />}
+        </button>
+      </header>
+
+      {/* Desktop Sidebar */}
+      <aside className="w-72 bg-white border-r border-slate-200 hidden lg:flex flex-col sticky top-0 h-screen">
+        <SidebarContent />
+      </aside>
+
+      {/* Mobile Sidebar Overlay */}
+      <AnimatePresence>
+        {isMobileMenuOpen && (
+          <>
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsMobileMenuOpen(false)}
+              className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 lg:hidden"
+            />
+            <motion.aside
+              initial={{ x: -300 }}
+              animate={{ x: 0 }}
+              exit={{ x: -300 }}
+              className="fixed inset-y-0 left-0 w-72 bg-white z-50 lg:hidden shadow-2xl"
+            >
+              <SidebarContent />
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Main Content Area */}
+      <main className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <div className="bg-white border-b border-slate-200 px-6 py-4 hidden lg:flex items-center justify-between sticky top-0 z-30">
+          <div className="flex items-center gap-4">
+            <h2 className="text-sm font-bold text-slate-400 uppercase tracking-widest">
+              {menuItems.find(i => i.path === location.pathname)?.name || 'Dashboard'}
+            </h2>
+          </div>
+          <div className="flex items-center gap-4">
+            <button className="size-10 rounded-xl bg-slate-50 flex items-center justify-center text-slate-400 hover:text-primary transition-colors relative">
+              <Bell size={20} />
+              <span className="absolute top-2 right-2 size-2 bg-red-500 rounded-full border-2 border-white"></span>
+            </button>
+            <div className="flex items-center gap-3 pl-4 border-l border-slate-100">
+              <div className="text-right">
+                <p className="text-sm font-black text-slate-900">{userName}</p>
+                <p className="text-[10px] font-bold text-slate-400 uppercase">{userMeta}</p>
+              </div>
+              <div className="size-10 rounded-xl bg-slate-200 overflow-hidden">
+                <img src={`https://picsum.photos/seed/${role}/100/100`} alt="Avatar" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-6 lg:p-10">
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}
