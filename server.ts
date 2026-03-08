@@ -187,25 +187,6 @@ app.get('/api/student/grades/:username', async (req, res) => {
   }
 });
 
-// 404 Handler
-app.use((req, res) => {
-  res.status(404).json({ 
-    error: 'Rota não encontrada', 
-    path: req.path,
-    suggestion: req.path.includes('heath') ? 'Você quis dizer /api/health?' : undefined
-  });
-});
-
-// Error handling middleware to ensure we always return JSON
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  console.error('Unhandled Error:', err);
-  res.status(500).json({
-    error: 'Erro interno do servidor',
-    message: err.message,
-    stack: process.env.NODE_ENV === 'development' ? err.stack : undefined
-  });
-});
-
 // Vite middleware for development
 async function setupVite() {
   if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
@@ -216,21 +197,47 @@ async function setupVite() {
         appType: 'spa',
       });
       app.use(vite.middlewares);
+      console.log('Vite middleware integrated');
     } catch (e) {
       console.warn('Vite not found or failed to load, skipping middleware');
     }
   }
 }
 
-if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
-  setupVite();
+async function startServer() {
+  await setupVite();
+
+  // 404 Handler (only if not handled by Vite)
+  app.use((req, res) => {
+    if (req.path.startsWith('/api')) {
+      return res.status(404).json({ 
+        error: 'Rota não encontrada', 
+        path: req.path,
+        suggestion: req.path.includes('heath') ? 'Você quis dizer /api/health?' : undefined
+      });
+    }
+    // For non-API routes, if we are here and Vite didn't handle it, it's a real 404 or we need to serve index.html
+    res.status(404).send('Not Found');
+  });
+
+  // Error handling middleware
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    console.error('Unhandled Error:', err);
+    res.status(500).json({
+      error: 'Erro interno do servidor',
+      message: err.message,
+      stack: process.env.NODE_ENV === 'development' ? err.stack : undefined
+    });
+  });
+
+  // Only listen if not running on Vercel
+  if (!process.env.VERCEL) {
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server running on http://localhost:${PORT}`);
+    });
+  }
 }
 
-// Only listen if not running on Vercel
-if (!process.env.VERCEL) {
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-  });
-}
+startServer();
 
 export default app;
