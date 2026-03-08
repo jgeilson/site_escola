@@ -1,6 +1,8 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
+console.log('Server starting...');
+
 import express from 'express';
 import cors from 'cors';
 import { googleSheetsService } from './src/services/googleSheetsService';
@@ -12,7 +14,7 @@ app.use(cors());
 app.use(express.json());
 
 // API Routes
-app.get('/api/health', async (req, res) => {
+app.get(['/api/health', '/api/heath'], async (req, res) => {
   const envStatus = {
     auth: {
       email: !!process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ? 'OK' : 'MISSING',
@@ -183,6 +185,15 @@ app.get('/api/student/grades/:username', async (req, res) => {
     console.error('Fetch grades error:', error);
     res.status(500).json({ error: 'Erro ao buscar notas' });
   }
+});
+
+// 404 Handler
+app.use((req, res) => {
+  res.status(404).json({ 
+    error: 'Rota não encontrada', 
+    path: req.path,
+    suggestion: req.path.includes('heath') ? 'Você quis dizer /api/health?' : undefined
+  });
 });
 
 // Error handling middleware to ensure we always return JSON

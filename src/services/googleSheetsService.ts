@@ -7,7 +7,7 @@ export class GoogleSheetsService {
   private getAuth() {
     if (this._auth) return this._auth;
 
-    const email = (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '').trim().replace(/^["']|["']$/g, '');
+    let email = (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '').trim().replace(/^["']|["']$/g, '');
     let key = (process.env.GOOGLE_PRIVATE_KEY || '').trim();
     
     // 1. Remove surrounding quotes (common when pasting from some editors)
@@ -18,7 +18,7 @@ export class GoogleSheetsService {
       try {
         const json = JSON.parse(key);
         if (json.private_key) key = json.private_key;
-        if (json.client_email && !email) (this as any).email = json.client_email;
+        if (json.client_email && !email) email = json.client_email;
       } catch (e) {
         console.error('Failed to parse GOOGLE_PRIVATE_KEY as JSON');
       }
@@ -42,6 +42,10 @@ export class GoogleSheetsService {
     }
 
     try {
+      if (!email || !key) {
+        throw new Error('Credenciais do Google (Email ou Private Key) não configuradas no ambiente Vercel.');
+      }
+
       this._auth = new google.auth.GoogleAuth({
         credentials: {
           client_email: email,
