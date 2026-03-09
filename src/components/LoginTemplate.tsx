@@ -10,9 +10,10 @@ interface LoginTemplateProps {
   onLogin?: (username: string, password: string) => void;
   isLoading?: boolean;
   error?: string | null;
+  hideSignup?: boolean;
 }
 
-export default function LoginTemplate({ title, subtitle, role, image, onLogin, isLoading, error }: LoginTemplateProps) {
+export default function LoginTemplate({ title, subtitle, role, image, onLogin, isLoading, error, hideSignup }: LoginTemplateProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
@@ -99,7 +100,6 @@ export default function LoginTemplate({ title, subtitle, role, image, onLogin, i
                 <input type="checkbox" id="remember" className="rounded border-slate-300 text-primary focus:ring-primary" />
                 <label htmlFor="remember" className="text-sm text-slate-600">Lembrar acesso</label>
               </div>
-              <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded uppercase tracking-tighter">Acesso Real</span>
             </div>
 
             <button 
@@ -117,11 +117,13 @@ export default function LoginTemplate({ title, subtitle, role, image, onLogin, i
             </button>
           </form>
 
-          <div className="mt-12 pt-8 border-t border-slate-100 text-center">
-            <p className="text-sm text-slate-500">
-              Problemas com o acesso? <a href="#" className="font-bold text-slate-900 hover:underline">Suporte TI</a>
-            </p>
-          </div>
+          {!hideSignup && (
+            <div className="mt-12 pt-8 border-t border-slate-100 text-center">
+              <p className="text-sm text-slate-500">
+                Não tem uma conta? <a href="/signup" className={`font-bold ${textColors[role]} hover:underline`}>Cadastre-se</a>
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Right Side: Image/Branding */}

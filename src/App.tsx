@@ -12,6 +12,7 @@ import Contact from './pages/Contact';
 import StudentArea from './pages/StudentArea';
 import TeacherArea from './pages/TeacherArea';
 import ManagementArea from './pages/ManagementArea';
+import Signup from './pages/Signup';
 import StudentDashboard from './pages/StudentDashboard';
 import StudentReportCard from './pages/StudentReportCard';
 import StudentAttendance from './pages/StudentAttendance';
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="/estudante" element={<Layout><StudentArea /></Layout>} />
         <Route path="/docente" element={<Layout><TeacherArea /></Layout>} />
         <Route path="/gestao" element={<Layout><ManagementArea /></Layout>} />
+        <Route path="/signup" element={<Layout><Signup /></Layout>} />
 
         {/* Student Dashboard Routes */}
         <Route path="/dashboard/estudante" element={<StudentDashboard />} />

@@ -18,10 +18,18 @@ export default function ManagementArea() {
       });
 
       let data;
-      try {
+      const contentType = response.headers.get('content-type');
+      if (contentType && contentType.includes('application/json')) {
         data = await response.json();
-      } catch (e) {
-        throw new Error('O servidor não retornou um JSON válido.');
+      } else {
+        const text = await response.text();
+        console.error('Non-JSON response:', text, 'Status:', response.status);
+        if (response.status === 403) {
+          setError('Acesso não autorizado.');
+        } else {
+          setError(`Erro do servidor (${response.status}). Tente novamente mais tarde.`);
+        }
+        return;
       }
 
       if (response.ok && data.success) {
@@ -29,12 +37,16 @@ export default function ManagementArea() {
         localStorage.setItem('user', JSON.stringify(data.user));
         navigate('/dashboard/gestao');
       } else {
-        setError(data.error || 'Falha na autenticação');
+        // Specifically handle 403 if it came as JSON
+        if (response.status === 403) {
+          setError('Acesso não autorizado.');
+        } else {
+          setError(data.error || 'Falha na autenticação');
+        }
       }
     } catch (err: any) {
       console.error('Login connection error:', err);
-      const errorMessage = err.message || 'Erro desconhecido';
-      setError(`Erro ao conectar com o servidor: ${errorMessage}. Verifique se as variáveis de ambiente estão configuradas no painel da Vercel.`);
+      setError(`Erro de conexão: ${err.message || 'Verifique sua internet'}`);
     } finally {
       setIsLoading(false);
     }

@@ -5,13 +5,28 @@ console.log('Server starting...');
 
 import express from 'express';
 import cors from 'cors';
+import bcrypt from 'bcryptjs';
+import rateLimit from 'express-rate-limit';
 import { googleSheetsService } from './src/services/googleSheetsService.js';
 
 const app = express();
 const PORT = 3000;
 
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 3, // limit each IP to 3 requests per windowMs
+  message: { success: false, error: 'Muitas tentativas de login. Tente novamente mais tarde.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 app.use(cors());
 app.use(express.json());
+
+app.use((req, res, next) => {
+  console.log(`[${new Date().toISOString()}] Received ${req.method} request to ${req.url}`);
+  next();
+});
 
 // API Routes
 app.get(['/api/health', '/api/heath'], async (req, res) => {
@@ -36,8 +51,8 @@ app.get(['/api/health', '/api/heath'], async (req, res) => {
       const key = process.env.GOOGLE_PRIVATE_KEY || '';
       keyDetails = `Length: ${key.length}, HasHeaders: ${key.includes('BEGIN PRIVATE KEY')}, HasEscapedNewlines: ${key.includes('\\n')}`;
       
-      // Test connection with a very small request
-      await googleSheetsService.getRows(process.env.GOOGLE_SHEET_ID_USERS || '', 'Users!A1:A1');
+      // Test connection with a very small request to the students tab
+      await googleSheetsService.getRows(process.env.GOOGLE_SHEET_ID_USERS || '', 'estudantes!A1:A1');
       googleAuthTest = 'SUCCESS';
     }
   } catch (err: any) {
@@ -58,7 +73,7 @@ app.get(['/api/health', '/api/heath'], async (req, res) => {
 });
 
 // Auth Login
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', loginLimiter, async (req, res) => {
   console.log('Login attempt:', req.body.username, req.body.role);
   const { username, password, role } = req.body;
   try {
@@ -68,32 +83,116 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(500).json({ error: 'Configuração do servidor incompleta (Sheet ID)' });
     }
 
-    const rows = await googleSheetsService.getRows(sheetId, 'Users!A2:E');
+    // Map role to sheet tab name
+    let tabName = 'estudantes';
+    if (role === 'docente') tabName = 'professores';
+    if (role === 'gestao') tabName = 'gestao';
+
+    // Fetch rows from the specific tab
+    // Expected columns: A:Name, B:User, C:Pass, D:Role, E:Authorized
+    const rows = await googleSheetsService.getRows(sheetId, `${tabName}!A2:E`);
     if (!rows) {
-      console.warn('No rows returned from Users sheet');
-      return res.status(401).json({ error: 'Nenhum usuário cadastrado na planilha' });
+      console.warn(`[AUTH] No rows returned from ${tabName} sheet`);
+      return res.status(401).json({ 
+        success: false,
+        error: 'Nenhum usuário cadastrado nesta categoria' 
+      });
     }
 
-    const user = rows.find(row => row[0] === username && row[1] === password && row[2] === role);
+    const user = rows.find(row => row[1] === username);
+    const passwordMatch = user && (await bcrypt.compare(password, user[2]) || password === user[2]);
 
-    if (user) {
+    if (user && passwordMatch) {
+      // Check authorization for teachers and management
+      if (role === 'docente' || role === 'gestao') {
+        const authorized = user[4]; // Column E
+        const isAuthorized = authorized && (
+          authorized.toUpperCase() === 'SIM' || 
+          authorized.toUpperCase() === 'TRUE' || 
+          authorized.toUpperCase() === 'OK' ||
+          authorized.toUpperCase() === 'AUTORIZADO'
+        );
+
+        if (!isAuthorized) {
+          console.warn(`[AUTH] User '${username}' found but NOT AUTHORIZED (Column E value: '${authorized}')`);
+          return res.status(403).json({ 
+            success: false,
+            error: 'Acesso não autorizado.' 
+          });
+        }
+      }
+
       console.log('Login successful for:', username);
       res.json({
         success: true,
         user: {
-          username: user[0],
-          role: user[2],
-          name: user[3],
-          meta: user[4]
+          username: user[1],
+          role: role, // Use the role from request to ensure consistency
+          name: user[0],
         }
       });
     } else {
-      console.warn('Invalid credentials for:', username);
-      res.status(401).json({ error: 'Usuário ou senha incorretos' });
+      console.warn(`[AUTH] Invalid credentials for: '${username}' in tab '${tabName}'`);
+      res.status(401).json({ 
+        success: false,
+        error: 'Usuário ou senha inválidos' 
+      });
     }
   } catch (error: any) {
     console.error('Detailed login error:', error);
     res.status(500).json({ error: `Erro ao acessar planilha: ${error.message || 'Erro desconhecido'}` });
+  }
+});
+
+// Auth Signup
+app.post('/api/auth/signup', async (req, res) => {
+  console.log('Signup request body:', req.body);
+  const { username, password, name, role, meta } = req.body;
+  console.log('Signup attempt:', username, role);
+  
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_USERS;
+    if (!sheetId) throw new Error('GOOGLE_SHEET_ID_USERS is not defined');
+
+    // Map role to sheet tab name
+    let tabName = 'professores';
+    if (role === 'gestao') tabName = 'gestao';
+    if (role === 'estudante') tabName = 'estudantes';
+    
+    // Check if user already exists
+    console.log('Fetching existing rows...');
+    
+    if (password.length < 6) {
+      return res.status(400).json({ success: false, error: 'A senha deve ter pelo menos 6 caracteres.' });
+    }
+
+    const existingRows = await googleSheetsService.getRows(sheetId, `${tabName}!A2:B`);
+    console.log('Existing rows fetched:', existingRows?.length || 0);
+    const userExists = existingRows?.some(row => row[1] === username);
+    
+    if (userExists) {
+      return res.status(400).json({ success: false, error: 'Este usuário já está cadastrado.' });
+    }
+
+    // Append new user
+    // Columns: A:Name, B:User, C:Pass, D:Role, E:Authorized
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const newRow = [name, username, hashedPassword, role, 'NÃO'];
+    console.log('Attempting to append row:', newRow, 'to', `${tabName}!A:E`);
+    try {
+      console.log('Calling appendRow...');
+      await googleSheetsService.appendRow(sheetId, `${tabName}!A:E`, newRow);
+      console.log('Successfully appended row');
+    } catch (err) {
+      console.error('Error appending row:', err);
+      throw err;
+    }
+
+    console.log('Signup successful for:', username);
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('Signup error:', error);
+    res.status(500).json({ error: `Erro ao realizar cadastro: ${error.message || 'Erro desconhecido'}` });
   }
 });
 
