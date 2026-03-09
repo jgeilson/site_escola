@@ -69,6 +69,25 @@ export class GoogleSheetsService {
     return id.trim().replace(/^["']|["']$/g, '');
   }
 
+  async getSheets(spreadsheetId: string) {
+    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+    if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
+
+    try {
+      const auth = this.getAuth();
+      const sheets = google.sheets({ version: 'v4', auth });
+      
+      const response = await sheets.spreadsheets.get({
+        spreadsheetId: cleanSpreadsheetId,
+      });
+      
+      return response.data.sheets?.map(sheet => sheet.properties?.title) || [];
+    } catch (error: any) {
+      console.error('Error fetching sheets from Google Sheets:', error.message);
+      throw error;
+    }
+  }
+
   async getRows(spreadsheetId: string, range: string) {
     const cleanSpreadsheetId = this.cleanId(spreadsheetId);
     if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
@@ -109,6 +128,28 @@ export class GoogleSheetsService {
       });
     } catch (error: any) {
       console.error('Error appending to Google Sheets:', error.message);
+      throw error;
+    }
+  }
+
+  async updateRow(spreadsheetId: string, range: string, values: any[]) {
+    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+    if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
+
+    try {
+      const auth = this.getAuth();
+      const sheets = google.sheets({ version: 'v4', auth });
+
+      await sheets.spreadsheets.values.update({
+        spreadsheetId: cleanSpreadsheetId,
+        range,
+        valueInputOption: 'USER_ENTERED',
+        requestBody: {
+          values: values,
+        },
+      });
+    } catch (error: any) {
+      console.error('Error updating Google Sheets:', error.message);
       throw error;
     }
   }

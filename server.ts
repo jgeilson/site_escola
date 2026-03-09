@@ -22,6 +22,7 @@ const loginLimiter = rateLimit({
 
 app.use(cors());
 app.use(express.json());
+app.set('trust proxy', 1); // Confiar no proxy para rate-limit
 
 app.use((req, res, next) => {
   console.log(`[${new Date().toISOString()}] Received ${req.method} request to ${req.url}`);
@@ -202,16 +203,19 @@ app.get('/api/management/occurrences', async (req, res) => {
     const sheetId = process.env.GOOGLE_SHEET_ID_OCCURRENCES;
     if (!sheetId) throw new Error('Occurrences Sheet ID not configured');
 
-    const rows = await googleSheetsService.getRows(sheetId, 'Occurrences!A2:G');
-    const occurrences = (rows || []).map(row => ({
-      id: row[0],
-      student: row[1],
-      class: row[2],
-      type: row[3],
-      date: row[4],
-      description: row[5],
-      severity: row[6]
-    }));
+    const rows = await googleSheetsService.getRows(sheetId, 'Occurrences!A2:K');
+    const occurrences = (rows || [])
+      .filter(row => row[7] !== 'DELETED') // Column H: Status
+      .map(row => ({
+        id: row[0],
+        student: row[1],
+        class: row[2],
+        type: row[3],
+        date: row[4],
+        description: row[5],
+        severity: row[6],
+        creator: row[8] // Column I
+      }));
 
     res.json(occurrences);
   } catch (error) {
@@ -221,7 +225,7 @@ app.get('/api/management/occurrences', async (req, res) => {
 });
 
 app.post('/api/management/occurrences', async (req, res) => {
-  const occurrence = req.body;
+  const { occurrence, creator } = req.body;
   try {
     const sheetId = process.env.GOOGLE_SHEET_ID_OCCURRENCES;
     if (!sheetId) throw new Error('Occurrences Sheet ID not configured');
@@ -234,10 +238,12 @@ app.post('/api/management/occurrences', async (req, res) => {
       occurrence.type,
       occurrence.date,
       occurrence.description,
-      occurrence.severity
+      occurrence.severity,
+      'ACTIVE', // Column H: Status
+      creator // Column I: Creator
     ];
 
-    await googleSheetsService.appendRow(sheetId, 'Occurrences!A:G', newRow);
+    await googleSheetsService.appendRow(sheetId, 'Occurrences!A:I', newRow);
     res.json({ success: true, id });
   } catch (error) {
     console.error('Save occurrence error:', error);
@@ -245,24 +251,102 @@ app.post('/api/management/occurrences', async (req, res) => {
   }
 });
 
+app.put('/api/management/occurrences/:id', async (req, res) => {
+  const { id } = req.params;
+  const { action, user } = req.body; // action: 'edit' or 'deactivate'
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_OCCURRENCES;
+    if (!sheetId) throw new Error('Occurrences Sheet ID not configured');
+
+    const rows = await googleSheetsService.getRows(sheetId, 'Occurrences!A2:K');
+    const rowIndex = rows?.findIndex(row => row[0] === id);
+    
+    if (rowIndex === -1) return res.status(404).json({ error: 'Ocorrência não encontrada' });
+
+    const actualRowIndex = rowIndex + 2; // +2 because of header and 0-indexing
+    const currentRow = rows![rowIndex];
+
+    // Ensure array has exactly 11 elements for Occurrences!A:K
+    while (currentRow.length < 11) {
+      currentRow.push('');
+    }
+    // Trim if it somehow has more than 11
+    if (currentRow.length > 11) {
+      currentRow.length = 11;
+    }
+
+    if (action === 'deactivate') {
+      currentRow[7] = 'DELETED'; // Column H
+      currentRow[9] = user || 'Desconhecido'; // Column J: DeactivatedBy
+      currentRow[10] = new Date().toISOString(); // Column K: DeactivationDate
+    } else if (action === 'edit') {
+      const { occurrence } = req.body;
+      currentRow[1] = occurrence.student;
+      currentRow[2] = occurrence.class;
+      currentRow[3] = occurrence.type;
+      currentRow[4] = occurrence.date;
+      currentRow[5] = occurrence.description;
+      currentRow[6] = occurrence.severity;
+    }
+
+    await googleSheetsService.updateRow(sheetId, `Occurrences!A${actualRowIndex}:K${actualRowIndex}`, [currentRow]);
+// ... (código posterior)
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Update occurrence error:', error);
+    res.status(500).json({ error: 'Erro ao atualizar ocorrência' });
+  }
+});
+
 // Students List
 app.get('/api/management/students', async (req, res) => {
+  const { className } = req.query;
   try {
     const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
     if (!sheetId) throw new Error('Students Sheet ID not configured');
 
-    const rows = await googleSheetsService.getRows(sheetId, 'Students!A2:D');
+    const sheets = await googleSheetsService.getSheets(sheetId);
+    
+    // Determine the tab name
+    const tabName = (className as string) || 'Students';
+    
+    if (!sheets.includes(tabName)) {
+      // If the tab doesn't exist, return empty array
+      console.warn(`Tab ${tabName} not found in spreadsheet ${sheetId}`);
+      return res.json([]);
+    }
+
+    const range = `${tabName}!A2:C`;
+    
+    const rows = await googleSheetsService.getRows(sheetId, range);
     const students = (rows || []).map(row => ({
       id: row[0],
       name: row[1],
-      class: row[2],
-      status: row[3]
+      class: tabName, // Use tabName
+      status: row[2]
     }));
 
     res.json(students);
   } catch (error) {
     console.error('Fetch students error:', error);
     res.status(500).json({ error: 'Erro ao buscar alunos' });
+  }
+});
+
+// Classes List
+app.get('/api/management/classes', async (req, res) => {
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Students Sheet ID not configured');
+
+    const sheets = await googleSheetsService.getSheets(sheetId);
+    // Filter out the default 'Students' sheet if it exists
+    const classes = sheets.filter(sheet => sheet !== 'Students');
+    
+    res.json(classes);
+  } catch (error) {
+    console.error('Fetch classes error:', error);
+    res.status(500).json({ error: 'Erro ao buscar turmas' });
   }
 });
 

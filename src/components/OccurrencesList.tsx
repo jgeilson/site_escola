@@ -9,6 +9,7 @@ interface Occurrence {
   date: string;
   description: string;
   severity: 'baixa' | 'media' | 'alta';
+  creator?: string;
 }
 
 interface OccurrencesListProps {
@@ -16,17 +17,22 @@ interface OccurrencesListProps {
   showAddButton?: boolean;
   title?: string;
   onOccurrenceAdded?: () => void;
+  currentUser: string;
 }
 
 export default function OccurrencesList({ 
   occurrences, 
   showAddButton = false,
   title = "Registro de Ocorrências",
-  onOccurrenceAdded
+  onOccurrenceAdded,
+  currentUser
 }: OccurrencesListProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [students, setStudents] = useState<any[]>([]);
+  const [classes, setClasses] = useState<string[]>([]);
+  const [editingOccurrence, setEditingOccurrence] = useState<Occurrence | null>(null);
   const [newOccurrence, setNewOccurrence] = useState({
     student: '',
     class: '',
@@ -35,6 +41,71 @@ export default function OccurrencesList({
     description: '',
     severity: 'baixa' as const
   });
+
+  React.useEffect(() => {
+    const fetchClasses = async () => {
+      try {
+        const response = await fetch('/api/management/classes');
+        if (response.ok) {
+          const data = await response.json();
+          setClasses(data);
+        }
+      } catch (error) {
+        console.error('Error fetching classes:', error);
+      }
+    };
+    fetchClasses();
+  }, []);
+
+  const fetchStudents = async (className: string) => {
+    try {
+      const response = await fetch(`/api/management/students?className=${className}`);
+      if (response.ok) {
+        const data = await response.json();
+        setStudents(data);
+      }
+    } catch (error) {
+      console.error('Error fetching students:', error);
+    }
+  };
+
+  const handleClassChange = (className: string) => {
+    setNewOccurrence({...newOccurrence, class: className, student: ''});
+    fetchStudents(className);
+  };
+
+  const handleEdit = (occ: Occurrence) => {
+    setEditingOccurrence(occ);
+    setNewOccurrence({
+      student: occ.student,
+      class: occ.class,
+      type: occ.type,
+      date: occ.date,
+      description: occ.description,
+      severity: occ.severity
+    });
+    fetchStudents(occ.class);
+    setIsModalOpen(true);
+  };
+
+  const handleDeactivate = async (id: string) => {
+    if (!confirm('Tem certeza que deseja desativar esta ocorrência?')) return;
+    try {
+      const response = await fetch(`/api/management/occurrences/${id}`, { 
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'deactivate', user: currentUser })
+      });
+      if (response.ok) {
+        alert('Ocorrência desativada com sucesso.');
+        if (onOccurrenceAdded) onOccurrenceAdded();
+      } else {
+        alert('Erro ao desativar ocorrência');
+      }
+    } catch (error) {
+      console.error('Error deactivating occurrence:', error);
+    }
+  };
 
   const severityColors = {
     baixa: 'bg-blue-100 text-blue-700',
@@ -51,14 +122,21 @@ export default function OccurrencesList({
     e.preventDefault();
     setIsSubmitting(true);
     try {
-      const response = await fetch('/api/management/occurrences', {
-        method: 'POST',
+      const url = editingOccurrence ? `/api/management/occurrences/${editingOccurrence.id}` : '/api/management/occurrences';
+      const method = editingOccurrence ? 'PUT' : 'POST';
+      const body = editingOccurrence 
+        ? { action: 'edit', occurrence: newOccurrence }
+        : { occurrence: newOccurrence, creator: currentUser };
+
+      const response = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newOccurrence),
+        body: JSON.stringify(body),
       });
 
       if (response.ok) {
         setIsModalOpen(false);
+        setEditingOccurrence(null);
         setNewOccurrence({
           student: '',
           class: '',
@@ -70,7 +148,7 @@ export default function OccurrencesList({
         if (onOccurrenceAdded) onOccurrenceAdded();
       }
     } catch (error) {
-      console.error('Error adding occurrence:', error);
+      console.error('Error saving occurrence:', error);
     } finally {
       setIsSubmitting(false);
     }
@@ -117,6 +195,7 @@ export default function OccurrencesList({
                 <th className="px-6 py-5">Tipo</th>
                 <th className="px-6 py-5">Data</th>
                 <th className="px-6 py-5">Severidade</th>
+                <th className="px-6 py-5">Criador</th>
                 <th className="px-6 py-5">Ações</th>
               </tr>
             </thead>
@@ -144,8 +223,20 @@ export default function OccurrencesList({
                       {item.severity}
                     </span>
                   </td>
-                  <td className="px-6 py-4">
-                    <button className="text-primary text-xs font-bold hover:underline">Ver Detalhes</button>
+                  <td className="px-6 py-4 text-slate-500 text-sm">{item.creator || 'N/A'}</td>
+                  <td className="px-6 py-4 flex gap-2">
+                    <button 
+                      onClick={() => handleEdit(item)}
+                      className="text-blue-600 text-xs font-bold hover:underline"
+                    >
+                      Editar
+                    </button>
+                    <button 
+                      onClick={() => handleDeactivate(item.id)}
+                      className="text-red-600 text-xs font-bold hover:underline"
+                    >
+                      Desativar
+                    </button>
                   </td>
                 </tr>
               )) : (
@@ -165,34 +256,39 @@ export default function OccurrencesList({
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden">
             <div className="p-6 border-b border-slate-100 flex justify-between items-center">
-              <h2 className="text-xl font-black text-slate-900">Nova Ocorrência</h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+              <h2 className="text-xl font-black text-slate-900">
+                {editingOccurrence ? 'Editar Ocorrência' : 'Nova Ocorrência'}
+              </h2>
+              <button onClick={() => { setIsModalOpen(false); setEditingOccurrence(null); }} className="text-slate-400 hover:text-slate-600">
                 <X size={24} />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase">Aluno</label>
-                  <input 
+                  <label className="text-xs font-bold text-slate-500 uppercase">Turma</label>
+                  <select 
                     required
-                    type="text" 
-                    value={newOccurrence.student}
-                    onChange={e => setNewOccurrence({...newOccurrence, student: e.target.value})}
+                    value={newOccurrence.class}
+                    onChange={e => handleClassChange(e.target.value)}
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm"
-                    placeholder="Nome do aluno"
-                  />
+                  >
+                    <option value="">Selecione a turma</option>
+                    {classes.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase">Turma</label>
-                  <input 
+                  <label className="text-xs font-bold text-slate-500 uppercase">Aluno</label>
+                  <select 
                     required
-                    type="text" 
-                    value={newOccurrence.class}
-                    onChange={e => setNewOccurrence({...newOccurrence, class: e.target.value})}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm"
-                    placeholder="Ex: 3º Ano A"
-                  />
+                    disabled={!newOccurrence.class}
+                    value={newOccurrence.student}
+                    onChange={e => setNewOccurrence({...newOccurrence, student: e.target.value})}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm disabled:opacity-50"
+                  >
+                    <option value="">{newOccurrence.class ? 'Selecione o aluno' : 'Selecione a turma primeiro'}</option>
+                    {students.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+                  </select>
                 </div>
               </div>
 
@@ -255,7 +351,7 @@ export default function OccurrencesList({
                 disabled={isSubmitting}
                 className="w-full py-4 bg-primary text-white rounded-xl font-bold shadow-xl shadow-primary/20 hover:opacity-90 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                {isSubmitting ? <Loader2 className="animate-spin" size={20} /> : 'Salvar Ocorrência'}
+                {isSubmitting ? <Loader2 className="animate-spin" size={20} /> : (editingOccurrence ? 'Salvar Alterações' : 'Salvar Ocorrência')}
               </button>
             </form>
           </div>

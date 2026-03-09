@@ -4,6 +4,7 @@ import OccurrencesList from '../components/OccurrencesList';
 import { Loader2 } from 'lucide-react';
 
 export default function ManagementOccurrences() {
+  const [user, setUser] = useState({ name: 'Carregando...', meta: '' });
   const [occurrences, setOccurrences] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -23,10 +24,10 @@ export default function ManagementOccurrences() {
   };
 
   useEffect(() => {
+    const userData = JSON.parse(localStorage.getItem('user') || '{"name": "Gestor", "role": "gestao"}');
+    setUser({ name: userData.name, meta: userData.role === 'gestao' ? 'Gestão' : userData.role });
     fetchOccurrences();
   }, []);
-
-  const user = JSON.parse(localStorage.getItem('user') || '{"name": "Dra. Ana Paula", "meta": "Diretora Geral"}');
 
   return (
     <DashboardLayout role="gestao" userName={user.name} userMeta={user.meta}>
@@ -42,7 +43,9 @@ export default function ManagementOccurrences() {
         <OccurrencesList 
           occurrences={occurrences} 
           title="Gestão de Ocorrências" 
+          showAddButton={true}
           onOccurrenceAdded={fetchOccurrences}
+          currentUser={user.name}
         />
       )}
     </DashboardLayout>

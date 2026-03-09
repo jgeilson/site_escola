@@ -24,11 +24,13 @@ export default function StudentDashboard() {
     { name: 'Biologia Molecular', teacher: 'Profa. Ana Beatriz', grade: '8.2', attendance: '95%' },
   ];
 
+  const user = JSON.parse(localStorage.getItem('user') || '{"name": "Aluno", "meta": "3º Ano A"}');
+
   return (
     <DashboardLayout>
       <header className="mb-10">
-        <h1 className="text-3xl font-black text-slate-900">Bem-vindo, João Silva!</h1>
-        <p className="text-slate-500">3º Ano - Ensino Médio (Turma A)</p>
+        <h1 className="text-3xl font-black text-slate-900">Bem-vindo, {user.name}!</h1>
+        <p className="text-slate-500">{user.meta}</p>
       </header>
 
       {/* Stats Grid */}

@@ -43,6 +43,7 @@ export default function TeacherOccurrences() {
           occurrences={occurrences} 
           showAddButton={true} 
           onOccurrenceAdded={fetchOccurrences}
+          currentUser={user.name}
         />
       )}
     </DashboardLayout>
