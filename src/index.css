@@ -11,3 +11,15 @@
 body {
   @apply bg-background-light text-slate-900 antialiased;
 }
+
+@media print {
+  aside, header, .no-print {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+  body {
+    background: white !important;
+  }
+}

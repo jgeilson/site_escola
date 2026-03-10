@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-console.log('Server starting...');
+console.log('Server starting... GEMINI_API_KEY exists:', !!(process.env.GEMINI_API_KEY || process.env.MY_GEMINI_API_KEY));
 
 import express from 'express';
 import cors from 'cors';
@@ -68,6 +68,10 @@ app.get(['/api/health', '/api/heath'], async (req, res) => {
     googleAuthTest,
     keyDetails,
     vercel: !!process.env.VERCEL,
+    gemini: !!(process.env.GEMINI_API_KEY || process.env.MY_GEMINI_API_KEY),
+    gemini_source: process.env.MY_GEMINI_API_KEY ? 'MY_GEMINI_API_KEY' : (process.env.GEMINI_API_KEY ? 'GEMINI_API_KEY' : 'NONE'),
+    gemini_length: (process.env.MY_GEMINI_API_KEY || process.env.GEMINI_API_KEY || '').length,
+    gemini_prefix: (process.env.MY_GEMINI_API_KEY || process.env.GEMINI_API_KEY || '').substring(0, 5),
     node_env: process.env.NODE_ENV,
     timestamp: new Date().toISOString()
   });
