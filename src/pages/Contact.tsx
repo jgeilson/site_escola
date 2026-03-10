@@ -22,7 +22,7 @@ export default function Contact() {
             </div>
             <div>
               <h3 className="text-slate-900 text-lg font-bold">Endereço</h3>
-              <p className="text-slate-600 text-sm">Rua das Flores, 123 - Bairro Horizonte, São Paulo - SP</p>
+              <p className="text-slate-600 text-sm">Rua das Flores, 123 - Bairro Milton Campos, São Paulo - SP</p>
             </div>
           </div>
           <div className="flex flex-col gap-4 rounded-xl border border-primary/10 bg-white p-6 shadow-sm hover:shadow-md transition-shadow">
@@ -40,7 +40,7 @@ export default function Contact() {
             </div>
             <div>
               <h3 className="text-slate-900 text-lg font-bold">E-mail</h3>
-              <p className="text-slate-600 text-sm">contato@colegiohorizonte.com.br<br />secretaria@colegiohorizonte.com.br</p>
+              <p className="text-slate-600 text-sm">contato@ecimiltoncampos.com.br<br />secretaria@ecimiltoncampos.com.br</p>
             </div>
           </div>
         </div>

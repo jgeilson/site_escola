@@ -54,7 +54,7 @@ export default function About() {
             Nossa História
           </h1>
           <p className="text-slate-600 text-lg leading-relaxed">
-            Fundado em 1995, o Colégio Horizonte nasceu com o propósito de democratizar o acesso ao ensino médio de alta qualidade. Ao longo de quase três décadas, evoluímos de uma pequena iniciativa comunitária para uma das instituições públicas de maior prestígio na região.
+            Fundada em 1995, a ECI Milton Campos nasceu com o propósito de democratizar o acesso ao ensino médio de alta qualidade. Ao longo de quase três décadas, evoluímos de uma pequena iniciativa comunitária para uma das instituições públicas de maior prestígio na região.
           </p>
           <p className="text-slate-600 text-lg leading-relaxed">
             Nossa trajetória é marcada pela inovação pedagógica e pelo compromisso inabalável com o desenvolvimento integral de nossos estudantes, preparando-os não apenas para o vestibular, mas para os desafios da vida cidadã.

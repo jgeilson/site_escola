@@ -1,5 +1,5 @@
 {
-  "name": "Colégio Horizonte",
-  "description": "Portal educacional do Colégio Horizonte, oferecendo excelência no Ensino Médio com inovação e tradição.",
+  "name": "ECI Milton Campos",
+  "description": "Portal educacional da ECI Milton Campos, oferecendo excelência no Ensino Médio com inovação e tradição.",
   "requestFramePermissions": ["geolocation"]
 }

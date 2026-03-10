@@ -3,6 +3,25 @@ import { google } from 'googleapis';
 // This service will run on the server side
 export class GoogleSheetsService {
   private _auth: any = null;
+  private _writeLock: Promise<any> = Promise.resolve();
+
+  /**
+   * Simple locking mechanism to ensure write operations are executed sequentially
+   * to prevent race conditions when multiple users write to the same sheet simultaneously.
+   */
+  private async lock<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this._writeLock.then(operation);
+    this._writeLock = next.catch(() => {}); // Ensure the chain continues even on error
+    return next;
+  }
+
+  /**
+   * Runs a block of code exclusively, ensuring no other write operations
+   * or exclusive blocks run at the same time.
+   */
+  async runExclusive<T>(operation: () => Promise<T>): Promise<T> {
+    return this.lock(operation);
+  }
 
   private getAuth() {
     if (this._auth) return this._auth;
@@ -111,47 +130,51 @@ export class GoogleSheetsService {
   }
 
   async appendRow(spreadsheetId: string, range: string, values: any[]) {
-    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
-    if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
+    return this.lock(async () => {
+      const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+      if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
 
-    try {
-      const auth = this.getAuth();
-      const sheets = google.sheets({ version: 'v4', auth });
+      try {
+        const auth = this.getAuth();
+        const sheets = google.sheets({ version: 'v4', auth });
 
-      await sheets.spreadsheets.values.append({
-        spreadsheetId: cleanSpreadsheetId,
-        range,
-        valueInputOption: 'USER_ENTERED',
-        requestBody: {
-          values: [values],
-        },
-      });
-    } catch (error: any) {
-      console.error('Error appending to Google Sheets:', error.message);
-      throw error;
-    }
+        await sheets.spreadsheets.values.append({
+          spreadsheetId: cleanSpreadsheetId,
+          range,
+          valueInputOption: 'USER_ENTERED',
+          requestBody: {
+            values: [values],
+          },
+        });
+      } catch (error: any) {
+        console.error('Error appending to Google Sheets:', error.message);
+        throw error;
+      }
+    });
   }
 
   async updateRow(spreadsheetId: string, range: string, values: any[]) {
-    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
-    if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
+    return this.lock(async () => {
+      const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+      if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
 
-    try {
-      const auth = this.getAuth();
-      const sheets = google.sheets({ version: 'v4', auth });
+      try {
+        const auth = this.getAuth();
+        const sheets = google.sheets({ version: 'v4', auth });
 
-      await sheets.spreadsheets.values.update({
-        spreadsheetId: cleanSpreadsheetId,
-        range,
-        valueInputOption: 'USER_ENTERED',
-        requestBody: {
-          values: values,
-        },
-      });
-    } catch (error: any) {
-      console.error('Error updating Google Sheets:', error.message);
-      throw error;
-    }
+        await sheets.spreadsheets.values.update({
+          spreadsheetId: cleanSpreadsheetId,
+          range,
+          valueInputOption: 'USER_ENTERED',
+          requestBody: {
+            values: values,
+          },
+        });
+      } catch (error: any) {
+        console.error('Error updating Google Sheets:', error.message);
+        throw error;
+      }
+    });
   }
 }
 

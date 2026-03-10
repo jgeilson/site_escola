@@ -13,7 +13,7 @@ export default function Activities() {
     {
       title: "Equipe de Basquete",
       category: "Esportes",
-      desc: "Trabalho em equipe, disciplina e saúde física. Junte-se aos Falcões do Horizonte em treinos de alto nível.",
+      desc: "Trabalho em equipe, disciplina e saúde física. Junte-se aos Falcões de Milton Campos em treinos de alto nível.",
       schedule: "Segunda e Quarta",
       image: "https://lh3.googleusercontent.com/aida-public/AB6AXuCJikFCXcNxHtKXkheuvygnm-SL_ME1g4XkhBVQaKuWj_k6UgMxfPKLs6EmMmBZQwoZ-qiMt-orzE4TBldiPdx-lA9XEz4kPdicr1TpBcXmc8_xGGITqm-1Hibwq5qUrbFcH29tjUCaj6IWgjVQS2dVG8GGscjNquo8V_sO3gcss6MJ_g_gXBWilgih-e3_AqTaEmEZF89m20eEiJcJ-YNnKX-SGiCFC_TVSbhDgUJliWe0NKV7ypLSCdT9TvjHa07jJESs_A0KIE4"
     },
@@ -62,7 +62,7 @@ export default function Activities() {
             <span>Experiência Educativa Completa</span>
           </div>
           <h1 className="text-slate-900 text-4xl md:text-5xl font-black leading-tight tracking-tight">Atividades Extracurriculares</h1>
-          <p className="text-slate-600 text-lg font-normal leading-relaxed">No Colégio Horizonte, o aprendizado vai muito além da sala de aula. Descubra clubes, esportes e projetos que despertam paixões e desenvolvem novas competências.</p>
+          <p className="text-slate-600 text-lg font-normal leading-relaxed">Na ECI Milton Campos, o aprendizado vai muito além da sala de aula. Descubra clubes, esportes e projetos que despertam paixões e desenvolvem novas competências.</p>
         </div>
         <div className="flex gap-3">
           <button className="flex h-12 items-center justify-center rounded-lg px-6 bg-primary text-white text-sm font-bold shadow-lg shadow-primary/20 hover:bg-primary/90 transition-all">
@@ -176,7 +176,7 @@ export default function Activities() {
         <h2 className="text-3xl font-bold mb-6">Ficou com alguma dúvida?</h2>
         <p className="text-slate-600 mb-10 text-lg leading-relaxed">Nossa equipe está pronta para ajudar você a escolher as melhores atividades para o desenvolvimento do seu filho. Agende uma conversa com nossa coordenação pedagógica.</p>
         <div className="flex flex-col sm:flex-row justify-center gap-4">
-          <a href="mailto:contato@colegiohorizonte.com" className="flex items-center justify-center gap-2 bg-white border border-slate-200 py-3 px-8 rounded-lg font-bold hover:bg-slate-50 transition-all">
+          <a href="mailto:contato@ecimiltoncampos.com" className="flex items-center justify-center gap-2 bg-white border border-slate-200 py-3 px-8 rounded-lg font-bold hover:bg-slate-50 transition-all">
             <Mail size={18} />
             Falar via E-mail
           </a>

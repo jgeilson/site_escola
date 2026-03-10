@@ -5,7 +5,7 @@ import { ArrowRight, School, Rocket, Brain, Calendar, LogIn, User, Users, Shield
 export default function Home() {
   const news = [
     {
-      title: "Feira de Tecnologia Horizonte 2024",
+      title: "Feira de Tecnologia Milton Campos 2024",
       category: "Inovação",
       description: "Nossos alunos apresentam projetos inovadores de robótica e sustentabilidade que podem mudar a comunidade.",
       date: "15 de Outubro, 2023",
@@ -21,7 +21,7 @@ export default function Home() {
     {
       title: "Resultados do Simulado Nacional ENEM",
       category: "Aprovação",
-      description: "O Colégio Horizonte alcança as maiores notas da região no último simulado nacional. Parabéns aos nossos alunos!",
+      description: "A ECI Milton Campos alcança as maiores notas da região no último simulado nacional. Parabéns aos nossos alunos!",
       date: "05 de Novembro, 2023",
       image: "https://lh3.googleusercontent.com/aida-public/AB6AXuDTPaKfU6OT-s4DcQEkFZMmt3eIoOxrcYz7LZfvT0jOzi_ZelnQ75YPoqobOBxlZBAILeG83Epcc8c7DKJSlNw7wKyXjGUuM23vZYaNwV6cxXeT1ASjI86GxTGmW4wOaLXy1mrWma_O9E_Kec_pDNhE_2Khc0ZNxKhxFlrGXdRvUUEQDCRRzRs-SXP1Vvj-e3FfkRckh4z9DwBJVrxHdhwCcduQDzNCSKYOQPzzoD5nld9ck-CT8mHXRBDoh3UCqqVmAXMv2rsqtao"
     }
@@ -85,7 +85,7 @@ export default function Home() {
                 <img
                   className="w-full h-full object-cover"
                   src="https://lh3.googleusercontent.com/aida-public/AB6AXuAKXYaQaq6l37-VaEc6gUpqmrYlYpMsZS6eGDgXXMdcopG8ZCywmBFRMuJwYpaGkfmLQgmGXSpS7DKEdagszvSYUgTpdCIf0_4QpLTfMGXPLgtkUtVIQkZORc9ew_MOVvVNZdBtyuvvphuHM2UEwTphyminLcKqwpy0KEZ3-DSE_7T9-iMQxHIX5Xkyt6uGG_skjSO6F5nco0APRXpk_zUVVOrcR5MSGPiw4ZyCRqL12uMwJE1XqBcpQBEFhYfiBV90yw7BWUKkXhE"
-                  alt="Fachada moderna do Colégio Horizonte"
+                  alt="Fachada moderna da ECI Milton Campos"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -94,7 +94,7 @@ export default function Home() {
               <span className="text-primary font-bold tracking-widest uppercase text-sm">Nossa História</span>
               <h2 className="text-3xl md:text-4xl font-bold mt-4 mb-6 leading-tight">Compromisso com o Conhecimento e a Transformação</h2>
               <p className="text-slate-600 text-lg mb-6 leading-relaxed">
-                Fundado com a missão de transformar vidas através do conhecimento, o Colégio Horizonte combina tradição e inovação para oferecer uma formação integral aos seus alunos.
+                Fundado com a missão de transformar vidas através do conhecimento, a ECI Milton Campos combina tradição e inovação para oferecer uma formação integral aos seus alunos.
               </p>
               <p className="text-slate-600 text-lg mb-8 leading-relaxed">
                 Acreditamos que a educação vai além da sala de aula. Nossa metodologia foca no desenvolvimento crítico, na empatia e na preparação técnica para os maiores desafios globais e vestibulares do país.

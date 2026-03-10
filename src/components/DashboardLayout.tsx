@@ -1,6 +1,7 @@
 import { ReactNode, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
+  GraduationCap,
   LayoutDashboard, 
   FileText, 
   Calendar, 
@@ -24,12 +25,17 @@ interface DashboardLayoutProps {
 export default function DashboardLayout({ 
   children, 
   role = 'estudante', 
-  userName = 'João Silva', 
-  userMeta = '3º Ano A' 
+  userName, 
+  userMeta 
 }: DashboardLayoutProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  // Fallback to localStorage if props are not provided
+  const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
+  const displayUserName = userName || storedUser.name || (role === 'docente' ? 'Docente' : role === 'gestao' ? 'Gestor' : 'Estudante');
+  const displayUserMeta = userMeta || storedUser.meta || (role === 'gestao' ? 'Administração' : '');
 
   const studentMenu = [
     { name: 'Painel Geral', path: '/dashboard/estudante', icon: LayoutDashboard },
@@ -78,7 +84,7 @@ export default function DashboardLayout({
       <div className="p-6 border-b border-slate-100">
         <Link to="/" className="flex items-center gap-2 text-primary group">
           <div className={`size-8 ${colors[role]} rounded-lg flex items-center justify-center text-white group-hover:rotate-12 transition-transform`}>
-            <LayoutDashboard size={18} />
+            <GraduationCap size={18} />
           </div>
           <span className="font-black text-slate-900">{portalNames[role]}</span>
         </Link>
@@ -123,7 +129,7 @@ export default function DashboardLayout({
       {/* Mobile Header */}
       <header className="lg:hidden bg-white border-b border-slate-200 p-4 flex items-center justify-between sticky top-0 z-40">
         <Link to="/" className="flex items-center gap-2 text-primary">
-          <LayoutDashboard size={24} />
+          <GraduationCap size={24} />
           <span className="font-black text-slate-900">{portalNames[role]}</span>
         </Link>
         <button 
@@ -178,8 +184,8 @@ export default function DashboardLayout({
             </button>
             <div className="flex items-center gap-3 pl-4 border-l border-slate-100">
               <div className="text-right">
-                <p className="text-sm font-black text-slate-900">{userName}</p>
-                <p className="text-[10px] font-bold text-slate-400 uppercase">{userMeta}</p>
+                <p className="text-sm font-black text-slate-900">{displayUserName}</p>
+                <p className="text-[10px] font-bold text-slate-400 uppercase">{displayUserMeta}</p>
               </div>
               <div className="size-10 rounded-xl bg-slate-200 overflow-hidden">
                 <img src={`https://picsum.photos/seed/${role}/100/100`} alt="Avatar" />

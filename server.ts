@@ -262,43 +262,45 @@ app.put('/api/management/occurrences/:id', async (req, res) => {
     const sheetId = process.env.GOOGLE_SHEET_ID_OCCURRENCES;
     if (!sheetId) throw new Error('Occurrences Sheet ID not configured');
 
-    const rows = await googleSheetsService.getRows(sheetId, 'Occurrences!A2:K');
-    const rowIndex = rows?.findIndex(row => row[0] === id);
-    
-    if (rowIndex === -1) return res.status(404).json({ error: 'Ocorrência não encontrada' });
+    await googleSheetsService.runExclusive(async () => {
+      const rows = await googleSheetsService.getRows(sheetId, 'Occurrences!A2:K');
+      const rowIndex = rows?.findIndex(row => row[0] === id);
+      
+      if (rowIndex === -1) throw new Error('Ocorrência não encontrada');
 
-    const actualRowIndex = rowIndex + 2; // +2 because of header and 0-indexing
-    const currentRow = rows![rowIndex];
+      const actualRowIndex = rowIndex + 2; // +2 because of header and 0-indexing
+      const currentRow = rows![rowIndex];
 
-    // Ensure array has exactly 11 elements for Occurrences!A:K
-    while (currentRow.length < 11) {
-      currentRow.push('');
-    }
-    // Trim if it somehow has more than 11
-    if (currentRow.length > 11) {
-      currentRow.length = 11;
-    }
+      // Ensure array has exactly 11 elements for Occurrences!A:K
+      while (currentRow.length < 11) {
+        currentRow.push('');
+      }
+      // Trim if it somehow has more than 11
+      if (currentRow.length > 11) {
+        currentRow.length = 11;
+      }
 
-    if (action === 'deactivate') {
-      currentRow[7] = 'DELETED'; // Column H
-      currentRow[9] = user || 'Desconhecido'; // Column J: DeactivatedBy
-      currentRow[10] = new Date().toISOString(); // Column K: DeactivationDate
-    } else if (action === 'edit') {
-      const { occurrence } = req.body;
-      currentRow[1] = occurrence.student;
-      currentRow[2] = occurrence.class;
-      currentRow[3] = occurrence.type;
-      currentRow[4] = occurrence.date;
-      currentRow[5] = occurrence.description;
-      currentRow[6] = occurrence.severity;
-    }
+      if (action === 'deactivate') {
+        currentRow[7] = 'DELETED'; // Column H
+        currentRow[9] = user || 'Desconhecido'; // Column J: DeactivatedBy
+        currentRow[10] = new Date().toISOString(); // Column K: DeactivationDate
+      } else if (action === 'edit') {
+        const { occurrence } = req.body;
+        currentRow[1] = occurrence.student;
+        currentRow[2] = occurrence.class;
+        currentRow[3] = occurrence.type;
+        currentRow[4] = occurrence.date;
+        currentRow[5] = occurrence.description;
+        currentRow[6] = occurrence.severity;
+      }
 
-    await googleSheetsService.updateRow(sheetId, `Occurrences!A${actualRowIndex}:K${actualRowIndex}`, [currentRow]);
-// ... (código posterior)
+      await googleSheetsService.updateRow(sheetId, `Occurrences!A${actualRowIndex}:K${actualRowIndex}`, [currentRow]);
+    });
+
     res.json({ success: true });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Update occurrence error:', error);
-    res.status(500).json({ error: 'Erro ao atualizar ocorrência' });
+    res.status(error.message === 'Ocorrência não encontrada' ? 404 : 500).json({ error: error.message || 'Erro ao atualizar ocorrência' });
   }
 });
 
