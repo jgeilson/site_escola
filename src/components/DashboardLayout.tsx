@@ -34,8 +34,16 @@ export default function DashboardLayout({
 
   // Fallback to localStorage if props are not provided
   const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
-  const displayUserName = userName || storedUser.name || (role === 'docente' ? 'Docente' : role === 'gestao' ? 'Gestor' : 'Estudante');
-  const displayUserMeta = userMeta || storedUser.meta || (role === 'gestao' ? 'Administração' : '');
+  const displayUserName = userName || storedUser.name || (
+    role === 'gestao' ? 'Gestor' : 
+    role === 'docente' ? 'Docente' : 
+    'Estudante'
+  );
+  const displayUserMeta = userMeta || storedUser.meta || (
+    role === 'gestao' ? 'Gestão Administrativa' : 
+    role === 'docente' ? 'Corpo Docente' : 
+    'Área do Aluno'
+  );
 
   const studentMenu = [
     { name: 'Painel Geral', path: '/dashboard/estudante', icon: LayoutDashboard },
@@ -47,14 +55,15 @@ export default function DashboardLayout({
 
   const teacherMenu = [
     { name: 'Painel Geral', path: '/dashboard/docente', icon: LayoutDashboard },
-    { name: 'Diário de Classe', path: '/dashboard/docente/diario', icon: FileText },
+    { name: 'Frequência', path: '/dashboard/docente/frequencia', icon: Calendar },
     { name: 'Planos de Aula', path: '/dashboard/docente/planos', icon: Calendar },
     { name: 'Ocorrências', path: '/dashboard/docente/ocorrencias', icon: AlertTriangle },
   ];
 
   const managementMenu = [
     { name: 'Painel Geral', path: '/dashboard/gestao', icon: LayoutDashboard },
-    { name: 'Relatórios', path: '/dashboard/gestao/relatorios', icon: FileText },
+    { name: 'Frequência', path: '/dashboard/gestao/frequencia', icon: Calendar },
+    { name: 'Estatísticas', path: '/dashboard/gestao/relatorios', icon: FileText },
     { name: 'Ocorrências', path: '/dashboard/gestao/ocorrencias', icon: AlertTriangle },
     { name: 'Relatório de Ocorrências', path: '/dashboard/gestao/relatorio-ocorrencias', icon: FileText },
   ];

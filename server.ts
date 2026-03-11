@@ -134,6 +134,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
           username: user[1],
           role: role, // Use the role from request to ensure consistency
           name: user[0],
+          meta: user[3], // Column D
         }
       });
     } else {
@@ -201,6 +202,196 @@ app.post('/api/auth/signup', async (req, res) => {
   }
 });
 
+// Helper to convert column index to letter (1-indexed)
+function columnToLetter(column: number): string {
+  let temp, letter = '';
+  while (column > 0) {
+    temp = (column - 1) % 26;
+    letter = String.fromCharCode(temp + 65) + letter;
+    column = (column - temp - 1) / 26;
+  }
+  return letter;
+}
+
+// Attendance Endpoints
+app.get('/api/management/attendance/classes', async (req, res) => {
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Students Sheet ID not configured');
+    const sheets = await googleSheetsService.getSheets(sheetId);
+    // Filter out internal sheets if any
+    const classes = sheets.filter(s => s !== 'Students' && s !== 'Grades' && s !== 'Occurrences' && s !== 'dados');
+    res.json(classes);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/management/attendance/students/:className', async (req, res) => {
+  const { className } = req.params;
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Students Sheet ID not configured');
+    // Get column B starting from row 4
+    const rows = await googleSheetsService.getAllValues(sheetId, `${className}!B4:B`);
+    const students = rows.map(r => r[0]).filter(n => !!n);
+    res.json(students);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/management/attendance/save', async (req, res) => {
+  const { className, statusArray, date, responsible } = req.body;
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Students Sheet ID not configured');
+
+    await googleSheetsService.runExclusive(async (service) => {
+      // 1. Identify next column using row 2
+      const row2 = await service.getRowValues(sheetId, `${className}!2:2`);
+      let nextCol = row2.length + 1;
+      if (nextCol < 3) nextCol = 3;
+
+      const colLetter = columnToLetter(nextCol);
+
+      // 1.5 Ensure sheet has enough rows and columns
+      // Row 4 is where students start, so we need 4 + statusArray.length - 1
+      const requiredRows = 4 + statusArray.length - 1;
+      await service.ensureDimensions(sheetId, className, requiredRows, nextCol);
+
+      // 2. Format date
+      const dt = new Date(date + 'T12:00:00'); // Use noon to avoid timezone issues
+      const formattedDate = `${dt.getDate().toString().padStart(2, '0')}/${(dt.getMonth() + 1).toString().padStart(2, '0')}`;
+      const daysPt = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
+      const daySem = daysPt[dt.getDay()];
+
+      // 3. Update headers
+      await service.updateCellInternal(sheetId, `${className}!${colLetter}2`, formattedDate);
+      await service.updateCellInternal(sheetId, `${className}!${colLetter}3`, daySem);
+
+      // 4. Update attendance list
+      const statusList = statusArray.map((item: any) => [item.status]);
+      await service.updateColumnInternal(sheetId, `${className}!${colLetter}4`, statusList);
+
+      // 5. Record metadata in 'dados' sheet
+      // Columns: Date, Class, Responsible, Timestamp
+      const now = new Date();
+      const formatter = new Intl.DateTimeFormat('pt-BR', {
+        timeZone: 'America/Fortaleza',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      });
+      const parts = formatter.formatToParts(now);
+      const d = parts.find(p => p.type === 'day')?.value;
+      const m = parts.find(p => p.type === 'month')?.value;
+      const y = parts.find(p => p.type === 'year')?.value;
+      const h = parts.find(p => p.type === 'hour')?.value;
+      const min = parts.find(p => p.type === 'minute')?.value;
+      const timestamp = `${d}/${m}/${y} - ${h}:${min}`;
+      const metadataRow = [formattedDate, className, responsible || 'Desconhecido', timestamp];
+      
+      // Ensure 'dados' sheet exists and has columns
+      try {
+        await service.ensureDimensions(sheetId, 'dados', 1, 4);
+        
+        // Check if headers are needed
+        const existingData = await service.getRowValues(sheetId, 'dados!A1:D1');
+        if (existingData.length === 0) {
+          await service.updateRowInternal(sheetId, 'dados!A1:D1', ['Data', 'Turma', 'Responsável', 'Data/Hora Registro']);
+        }
+        
+        await service.appendRowInternal(sheetId, 'dados!A:D', metadataRow);
+      } catch (err) {
+        console.error('Error recording metadata in dados sheet:', err);
+        // Don't fail the whole request if metadata recording fails
+      }
+    });
+
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('Save attendance error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/management/attendance/stats/:className', async (req, res) => {
+  const { className } = req.params;
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Students Sheet ID not configured');
+
+    const data = await googleSheetsService.getAllValues(sheetId, `${className}!A1:ZZ`);
+    if (data.length < 4) return res.json(null);
+
+    const headerDates = data[1].slice(2); // Row 2, from Col C
+    const studentsData = data.slice(3); // From Row 4
+
+    let totalClassFreq = 0;
+    const individuals = [];
+    const validStudents = studentsData.filter(r => r[1]);
+
+    for (const row of validStudents) {
+      const name = row[1];
+      const history = row.slice(2);
+      
+      let p = 0, f = 0, j = 0, started = false;
+      const realHistory: string[] = [];
+      const dayAbsences: Record<string, number> = {};
+
+      history.forEach((status, idx) => {
+        if (!started && ["P", "F", "J"].includes(status)) started = true;
+        if (started) {
+          realHistory.push(status);
+          if (status === "P") p++;
+          else if (status === "F") {
+            f++;
+            const day = headerDates[idx] || "-";
+            dayAbsences[day] = (dayAbsences[day] || 0) + 1;
+          }
+          else if (status === "J") j++;
+        }
+      });
+
+      // Consecutive absences from end
+      let consecutive = 0;
+      for (let i = realHistory.length - 1; i >= 0; i--) {
+        if (realHistory[i] === "F") consecutive++;
+        else if (["P", "J"].includes(realHistory[i])) break;
+      }
+
+      const total = realHistory.length;
+      const pPerc = total > 0 ? (p / total) * 100 : 0;
+      const fPerc = total > 0 ? (f / total) * 100 : 0;
+      
+      const criticalDay = Object.keys(dayAbsences).reduce((a, b) => dayAbsences[a] > dayAbsences[b] ? a : b, "-");
+
+      totalClassFreq += pPerc;
+      individuals.push({
+        name,
+        p: `${Math.round(pPerc)}%`,
+        f: `${Math.round(fPerc)}%`,
+        criticalDay,
+        consecutive,
+        alert: fPerc >= 25 || consecutive >= 3
+      });
+    }
+
+    res.json({
+      totalClasses: headerDates.length,
+      classFrequency: `${Math.round(totalClassFreq / validStudents.length)}%`,
+      individuals
+    });
+  } catch (error: any) {
+    console.error('Stats error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Management Occurrences
 app.get('/api/management/occurrences', async (req, res) => {
   try {
@@ -262,8 +453,8 @@ app.put('/api/management/occurrences/:id', async (req, res) => {
     const sheetId = process.env.GOOGLE_SHEET_ID_OCCURRENCES;
     if (!sheetId) throw new Error('Occurrences Sheet ID not configured');
 
-    await googleSheetsService.runExclusive(async () => {
-      const rows = await googleSheetsService.getRows(sheetId, 'Occurrences!A2:K');
+    await googleSheetsService.runExclusive(async (service) => {
+      const rows = await service.getRows(sheetId, 'Occurrences!A2:K');
       const rowIndex = rows?.findIndex(row => row[0] === id);
       
       if (rowIndex === -1) throw new Error('Ocorrência não encontrada');
@@ -294,7 +485,7 @@ app.put('/api/management/occurrences/:id', async (req, res) => {
         currentRow[6] = occurrence.severity;
       }
 
-      await googleSheetsService.updateRow(sheetId, `Occurrences!A${actualRowIndex}:K${actualRowIndex}`, [currentRow]);
+      await service.updateRowInternal(sheetId, `Occurrences!A${actualRowIndex}:K${actualRowIndex}`, currentRow);
     });
 
     res.json({ success: true });
@@ -347,7 +538,7 @@ app.get('/api/management/classes', async (req, res) => {
 
     const sheets = await googleSheetsService.getSheets(sheetId);
     // Filter out the default 'Students' sheet if it exists
-    const classes = sheets.filter(sheet => sheet !== 'Students');
+    const classes = sheets.filter(sheet => sheet !== 'Students' && sheet !== 'dados');
     
     res.json(classes);
   } catch (error) {

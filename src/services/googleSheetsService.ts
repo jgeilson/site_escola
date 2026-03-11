@@ -15,14 +15,6 @@ export class GoogleSheetsService {
     return next;
   }
 
-  /**
-   * Runs a block of code exclusively, ensuring no other write operations
-   * or exclusive blocks run at the same time.
-   */
-  async runExclusive<T>(operation: () => Promise<T>): Promise<T> {
-    return this.lock(operation);
-  }
-
   private getAuth() {
     if (this._auth) return this._auth;
 
@@ -108,6 +100,10 @@ export class GoogleSheetsService {
   }
 
   async getRows(spreadsheetId: string, range: string) {
+    return this.getAllValues(spreadsheetId, range);
+  }
+
+  async getRowValues(spreadsheetId: string, range: string) {
     const cleanSpreadsheetId = this.cleanId(spreadsheetId);
     if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
 
@@ -119,14 +115,165 @@ export class GoogleSheetsService {
         spreadsheetId: cleanSpreadsheetId,
         range,
       });
-      return response.data.values;
+      return response.data.values?.[0] || [];
     } catch (error: any) {
-      console.error('Error fetching from Google Sheets:', error.message);
-      if (error.message.includes('unregistered callers')) {
-        throw new Error('Erro de Autenticação: O servidor não enviou credenciais válidas para o Google. Verifique as variáveis GOOGLE_SERVICE_ACCOUNT_EMAIL e GOOGLE_PRIVATE_KEY.');
-      }
+      console.error('Error fetching row from Google Sheets:', error.message);
       throw error;
     }
+  }
+
+  async getAllValues(spreadsheetId: string, range: string) {
+    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+    if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
+
+    try {
+      const auth = this.getAuth();
+      const sheets = google.sheets({ version: 'v4', auth });
+      
+      const response = await sheets.spreadsheets.values.get({
+        spreadsheetId: cleanSpreadsheetId,
+        range,
+      });
+      return response.data.values || [];
+    } catch (error: any) {
+      console.error('Error fetching all values from Google Sheets:', error.message);
+      throw error;
+    }
+  }
+
+  async getSheetInfo(spreadsheetId: string, title: string) {
+    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+    if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
+
+    try {
+      const auth = this.getAuth();
+      const sheets = google.sheets({ version: 'v4', auth });
+      
+      const response = await sheets.spreadsheets.get({
+        spreadsheetId: cleanSpreadsheetId,
+      });
+      
+      const sheet = response.data.sheets?.find(s => s.properties?.title === title);
+      return sheet?.properties;
+    } catch (error: any) {
+      console.error('Error fetching sheet info:', error.message);
+      throw error;
+    }
+  }
+
+  async createSheet(spreadsheetId: string, title: string) {
+    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+    try {
+      const auth = this.getAuth();
+      const sheets = google.sheets({ version: 'v4', auth });
+      
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId: cleanSpreadsheetId,
+        requestBody: {
+          requests: [
+            {
+              addSheet: {
+                properties: {
+                  title: title,
+                },
+              },
+            },
+          ],
+        },
+      });
+      console.log(`Created sheet: ${title}`);
+    } catch (error: any) {
+      // If error is because sheet already exists, ignore it
+      if (error.message?.includes('already exists')) {
+        return;
+      }
+      console.error('Error creating sheet:', error.message);
+      throw error;
+    }
+  }
+
+  async ensureDimensions(spreadsheetId: string, title: string, requiredRows: number, requiredCols: number) {
+    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+    let props = await this.getSheetInfo(cleanSpreadsheetId, title);
+    
+    if (!props) {
+      await this.createSheet(cleanSpreadsheetId, title);
+      props = await this.getSheetInfo(cleanSpreadsheetId, title);
+    }
+    
+    if (!props || !props.gridProperties) return;
+
+    const currentRows = props.gridProperties.rowCount || 0;
+    const currentCols = props.gridProperties.columnCount || 0;
+    
+    const requests = [];
+
+    if (currentRows < requiredRows) {
+      requests.push({
+        appendDimension: {
+          sheetId: props.sheetId,
+          dimension: 'ROWS',
+          length: requiredRows - currentRows,
+        },
+      });
+    }
+
+    if (currentCols < requiredCols) {
+      requests.push({
+        appendDimension: {
+          sheetId: props.sheetId,
+          dimension: 'COLUMNS',
+          length: requiredCols - currentCols,
+        },
+      });
+    }
+
+    if (requests.length > 0) {
+      const auth = this.getAuth();
+      const sheets = google.sheets({ version: 'v4', auth });
+      
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId: cleanSpreadsheetId,
+        requestBody: {
+          requests: requests,
+        },
+      });
+      console.log(`Updated dimensions for sheet ${title}: +${requiredRows - currentRows} rows, +${requiredCols - currentCols} columns`);
+    }
+  }
+
+  /**
+   * Internal method to update values without locking.
+   * Use this inside lock() or runExclusive().
+   */
+  private async _updateValues(spreadsheetId: string, range: string, values: any[][]) {
+    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+    if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
+
+    try {
+      const auth = this.getAuth();
+      const sheets = google.sheets({ version: 'v4', auth });
+
+      await sheets.spreadsheets.values.update({
+        spreadsheetId: cleanSpreadsheetId,
+        range,
+        valueInputOption: 'USER_ENTERED',
+        requestBody: {
+          values: values,
+        },
+      });
+    } catch (error: any) {
+      console.error('Error updating Google Sheets values:', error.message);
+      throw error;
+    }
+  }
+
+  async updateCell(spreadsheetId: string, range: string, value: string) {
+    return this.lock(() => this._updateValues(spreadsheetId, range, [[value]]));
+  }
+
+  async updateColumn(spreadsheetId: string, range: string, values: any[][]) {
+    return this.lock(() => this._updateValues(spreadsheetId, range, values));
   }
 
   async appendRow(spreadsheetId: string, range: string, values: any[]) {
@@ -154,26 +301,58 @@ export class GoogleSheetsService {
   }
 
   async updateRow(spreadsheetId: string, range: string, values: any[]) {
-    return this.lock(async () => {
-      const cleanSpreadsheetId = this.cleanId(spreadsheetId);
-      if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
+    return this.lock(() => this._updateValues(spreadsheetId, range, [values]));
+  }
 
-      try {
-        const auth = this.getAuth();
-        const sheets = google.sheets({ version: 'v4', auth });
+  /**
+   * Runs a block of code exclusively, ensuring no other write operations
+   * or exclusive blocks run at the same time.
+   * 
+   * IMPORTANT: Inside the operation, use the service instance methods 
+   * that support being called within a lock.
+   */
+  async runExclusive<T>(operation: (service: GoogleSheetsService) => Promise<T>): Promise<T> {
+    return this.lock(() => operation(this));
+  }
 
-        await sheets.spreadsheets.values.update({
-          spreadsheetId: cleanSpreadsheetId,
-          range,
-          valueInputOption: 'USER_ENTERED',
-          requestBody: {
-            values: values,
-          },
-        });
-      } catch (error: any) {
-        console.error('Error updating Google Sheets:', error.message);
-        throw error;
-      }
+  /**
+   * Version of updateCell that can be called inside runExclusive without deadlocking
+   */
+  async updateCellInternal(spreadsheetId: string, range: string, value: string) {
+    return this._updateValues(spreadsheetId, range, [[value]]);
+  }
+
+  /**
+   * Version of updateColumn that can be called inside runExclusive without deadlocking
+   */
+  async updateColumnInternal(spreadsheetId: string, range: string, values: any[][]) {
+    return this._updateValues(spreadsheetId, range, values);
+  }
+
+  /**
+   * Version of updateRow that can be called inside runExclusive without deadlocking
+   */
+  async updateRowInternal(spreadsheetId: string, range: string, values: any[]) {
+    return this._updateValues(spreadsheetId, range, [values]);
+  }
+
+  /**
+   * Version of appendRow that can be called inside runExclusive without deadlocking
+   */
+  async appendRowInternal(spreadsheetId: string, range: string, values: any[]) {
+    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+    if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
+
+    const auth = this.getAuth();
+    const sheets = google.sheets({ version: 'v4', auth });
+
+    await sheets.spreadsheets.values.append({
+      spreadsheetId: cleanSpreadsheetId,
+      range,
+      valueInputOption: 'USER_ENTERED',
+      requestBody: {
+        values: [values],
+      },
     });
   }
 }

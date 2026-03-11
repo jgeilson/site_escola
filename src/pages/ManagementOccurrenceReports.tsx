@@ -96,7 +96,7 @@ export default function ManagementOccurrenceReports() {
 
   if (loading) {
     return (
-      <DashboardLayout role="gestao" userName="Dra. Ana Paula" userMeta="Diretora Geral">
+      <DashboardLayout role="gestao">
         <div className="flex items-center justify-center h-64">
           <Loader2 className="animate-spin text-primary" size={48} />
         </div>
@@ -105,7 +105,7 @@ export default function ManagementOccurrenceReports() {
   }
 
   return (
-    <DashboardLayout role="gestao" userName="Dra. Ana Paula" userMeta="Diretora Geral">
+    <DashboardLayout role="gestao">
       <div className="hidden print:block mb-8">
         <h1 className="text-4xl font-black text-slate-900">Relatório de Ocorrências</h1>
         <p className="text-slate-500">Gerado em: {new Date().toLocaleDateString('pt-BR')}</p>

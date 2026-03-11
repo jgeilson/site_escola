@@ -10,13 +10,13 @@ export default function TeacherDashboard() {
     { label: 'Mensagens', value: '12', icon: Bell, color: 'text-purple-600', bg: 'bg-purple-50' },
   ];
 
-  const user = JSON.parse(localStorage.getItem('user') || '{"name": "Docente", "meta": "Matemática"}');
+  const user = JSON.parse(localStorage.getItem('user') || '{}');
 
   return (
     <DashboardLayout role="docente">
       <header className="mb-10">
         <h1 className="text-3xl font-black text-slate-900">Painel do Docente</h1>
-        <p className="text-slate-500">Bem-vindo de volta, {user.name}.</p>
+        <p className="text-slate-500">Bem-vindo de volta, {user.name || 'Docente'}.</p>
       </header>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">

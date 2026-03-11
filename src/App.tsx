@@ -18,9 +18,12 @@ import StudentReportCard from './pages/StudentReportCard';
 import StudentAttendance from './pages/StudentAttendance';
 import TeacherDashboard from './pages/TeacherDashboard';
 import TeacherOccurrences from './pages/TeacherOccurrences';
+import TeacherAttendance from './pages/TeacherAttendance';
 import ManagementDashboard from './pages/ManagementDashboard';
 import ManagementOccurrences from './pages/ManagementOccurrences';
 import ManagementOccurrenceReports from './pages/ManagementOccurrenceReports';
+import ManagementAttendance from './pages/ManagementAttendance';
+import ManagementReports from './pages/ManagementReports';
 
 export default function App() {
   return (
@@ -46,14 +49,15 @@ export default function App() {
         {/* Teacher Dashboard Routes */}
         <Route path="/dashboard/docente" element={<TeacherDashboard />} />
         <Route path="/dashboard/docente/ocorrencias" element={<TeacherOccurrences />} />
-        <Route path="/dashboard/docente/diario" element={<div className="p-10"><h1 className="text-2xl font-black">Diário de Classe</h1><p>Página em desenvolvimento.</p></div>} />
+        <Route path="/dashboard/docente/frequencia" element={<TeacherAttendance />} />
         <Route path="/dashboard/docente/planos" element={<div className="p-10"><h1 className="text-2xl font-black">Planos de Aula</h1><p>Página em desenvolvimento.</p></div>} />
 
         {/* Management Dashboard Routes */}
         <Route path="/dashboard/gestao" element={<ManagementDashboard />} />
         <Route path="/dashboard/gestao/ocorrencias" element={<ManagementOccurrences />} />
+        <Route path="/dashboard/gestao/frequencia" element={<ManagementAttendance />} />
         <Route path="/dashboard/gestao/relatorio-ocorrencias" element={<ManagementOccurrenceReports />} />
-        <Route path="/dashboard/gestao/relatorios" element={<div className="p-10"><h1 className="text-2xl font-black">Relatórios Gerais</h1><p>Página em desenvolvimento.</p></div>} />
+        <Route path="/dashboard/gestao/relatorios" element={<ManagementReports />} />
       </Routes>
     </Router>
   );

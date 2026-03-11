@@ -26,10 +26,10 @@ export default function TeacherOccurrences() {
     fetchOccurrences();
   }, []);
 
-  const user = JSON.parse(localStorage.getItem('user') || '{"name": "Prof. Ricardo Silva", "meta": "Matemática"}');
+  const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
 
   return (
-    <DashboardLayout role="docente" userName={user.name} userMeta={user.meta}>
+    <DashboardLayout role="docente">
       {isLoading ? (
         <div className="flex items-center justify-center min-h-[400px]">
           <Loader2 className="animate-spin text-emerald-600" size={40} />
@@ -43,7 +43,7 @@ export default function TeacherOccurrences() {
           occurrences={occurrences} 
           showAddButton={true} 
           onOccurrenceAdded={fetchOccurrences}
-          currentUser={user.name}
+          currentUser={storedUser.name || 'Docente'}
         />
       )}
     </DashboardLayout>

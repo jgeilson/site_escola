@@ -24,13 +24,13 @@ export default function ManagementOccurrences() {
   };
 
   useEffect(() => {
-    const userData = JSON.parse(localStorage.getItem('user') || '{"name": "Gestor", "role": "gestao"}');
-    setUser({ name: userData.name, meta: userData.role === 'gestao' ? 'Gestão' : userData.role });
     fetchOccurrences();
   }, []);
 
+  const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
+
   return (
-    <DashboardLayout role="gestao" userName={user.name} userMeta={user.meta}>
+    <DashboardLayout role="gestao">
       {isLoading ? (
         <div className="flex items-center justify-center min-h-[400px]">
           <Loader2 className="animate-spin text-slate-400" size={40} />
@@ -45,7 +45,7 @@ export default function ManagementOccurrences() {
           title="Gestão de Ocorrências" 
           showAddButton={true}
           onOccurrenceAdded={fetchOccurrences}
-          currentUser={user.name}
+          currentUser={storedUser.name || 'Gestor'}
         />
       )}
     </DashboardLayout>

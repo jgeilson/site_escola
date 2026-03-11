@@ -4,13 +4,13 @@ import { motion } from 'motion/react';
 import { Users, TrendingUp, AlertTriangle, DollarSign, Loader2 } from 'lucide-react';
 
 export default function ManagementDashboard() {
-  const [user, setUser] = useState({ name: 'Carregando...', meta: '' });
+  const [user, setUser] = useState({ name: '', meta: '' });
   const [stats, setStats] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const userData = JSON.parse(localStorage.getItem('user') || '{"name": "Gestor", "role": "gestao"}');
-    setUser({ name: userData.name, meta: userData.role === 'gestao' ? 'Gestão' : userData.role });
+    const userData = JSON.parse(localStorage.getItem('user') || '{}');
+    setUser({ name: userData.name, meta: userData.meta });
 
     const fetchData = async () => {
       try {
@@ -38,7 +38,7 @@ export default function ManagementDashboard() {
   }, []);
 
   return (
-    <DashboardLayout role="gestao" userName={user.name} userMeta={user.meta}>
+    <DashboardLayout role="gestao">
       <header className="mb-10">
         <h1 className="text-3xl font-black text-slate-900">Painel de Gestão</h1>
         <p className="text-slate-500">Visão geral da instituição.</p>
