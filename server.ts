@@ -40,6 +40,7 @@ app.get(['/api/health', '/api/heath'], async (req, res) => {
       users: !!process.env.GOOGLE_SHEET_ID_USERS ? 'OK' : 'MISSING',
       occurrences: !!process.env.GOOGLE_SHEET_ID_OCCURRENCES ? 'OK' : 'MISSING',
       students: !!process.env.GOOGLE_SHEET_ID_STUDENTS ? 'OK' : 'MISSING',
+      attendance: !!process.env.GOOGLE_SHEET_ID_ATTENDANCE ? 'OK' : (!!process.env.GOOGLE_SHEET_ID_STUDENTS ? 'OK (FALLBACK)' : 'MISSING'),
       grades: !!process.env.GOOGLE_SHEET_ID_GRADES ? 'OK' : 'MISSING',
     }
   };
@@ -216,8 +217,8 @@ function columnToLetter(column: number): string {
 // Attendance Endpoints
 app.get('/api/management/attendance/classes', async (req, res) => {
   try {
-    const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
-    if (!sheetId) throw new Error('Students Sheet ID not configured');
+    const sheetId = process.env.GOOGLE_SHEET_ID_ATTENDANCE || process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Attendance Sheet ID not configured');
     const sheets = await googleSheetsService.getSheets(sheetId);
     // Filter out internal sheets if any
     const classes = sheets.filter(s => s !== 'Students' && s !== 'Grades' && s !== 'Occurrences' && s !== 'dados');
@@ -230,11 +231,29 @@ app.get('/api/management/attendance/classes', async (req, res) => {
 app.get('/api/management/attendance/students/:className', async (req, res) => {
   const { className } = req.params;
   try {
-    const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
-    if (!sheetId) throw new Error('Students Sheet ID not configured');
-    // Get column B starting from row 4
-    const rows = await googleSheetsService.getAllValues(sheetId, `${className}!B4:B`);
-    const students = rows.map(r => r[0]).filter(n => !!n);
+    // Para a frequência, lemos os nomes diretamente da planilha de frequência
+    // para garantir que a linha do "P/F" corresponda exatamente ao aluno.
+    const sheetId = process.env.GOOGLE_SHEET_ID_ATTENDANCE || process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Attendance Sheet ID not configured');
+    
+    // Conforme informado, na planilha de frequência os estudantes estão a partir da linha 4
+    // Lemos B e C (Nome e Status)
+    const rows = await googleSheetsService.getAllValues(sheetId, `${className}!B4:C`);
+    const students = rows
+      .filter(r => {
+        const name = (r[0] || '').toString().trim();
+        if (!name || name.toUpperCase() === 'NOME DOS ESTUDANTES') return false;
+        
+        // Verifica o status na Coluna C da planilha de frequência (índice 1 aqui pois começamos na B)
+        const status = (r[1] || '').toString().toLowerCase().trim();
+        const isInactive = status.includes('inativo') || 
+                           status.includes('desativado') || 
+                           status.includes('inactive');
+        
+        return !isInactive;
+      })
+      .map(r => r[0]);
+    
     res.json(students);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -244,8 +263,8 @@ app.get('/api/management/attendance/students/:className', async (req, res) => {
 app.post('/api/management/attendance/save', async (req, res) => {
   const { className, statusArray, date, responsible } = req.body;
   try {
-    const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
-    if (!sheetId) throw new Error('Students Sheet ID not configured');
+    const sheetId = process.env.GOOGLE_SHEET_ID_ATTENDANCE || process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Attendance Sheet ID not configured');
 
     await googleSheetsService.runExclusive(async (service) => {
       // 1. Identify next column using row 2
@@ -322,8 +341,8 @@ app.post('/api/management/attendance/save', async (req, res) => {
 app.get('/api/management/attendance/stats/:className', async (req, res) => {
   const { className } = req.params;
   try {
-    const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
-    if (!sheetId) throw new Error('Students Sheet ID not configured');
+    const sheetId = process.env.GOOGLE_SHEET_ID_ATTENDANCE || process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Attendance Sheet ID not configured');
 
     const data = await googleSheetsService.getAllValues(sheetId, `${className}!A1:ZZ`);
     if (data.length < 4) return res.json(null);
@@ -333,7 +352,7 @@ app.get('/api/management/attendance/stats/:className', async (req, res) => {
 
     let totalClassFreq = 0;
     const individuals = [];
-    const validStudents = studentsData.filter(r => r[1]);
+    const validStudents = studentsData.filter(r => r[1] && r[1].trim().toUpperCase() !== 'NOME DOS ESTUDANTES');
 
     for (const row of validStudents) {
       const name = row[1];
@@ -505,23 +524,42 @@ app.get('/api/management/students', async (req, res) => {
     const sheets = await googleSheetsService.getSheets(sheetId);
     
     // Determine the tab name
-    const tabName = (className as string) || 'Students';
+    const tabName = (className as string)?.trim() || 'Students';
     
     if (!sheets.includes(tabName)) {
-      // If the tab doesn't exist, return empty array
       console.warn(`Tab ${tabName} not found in spreadsheet ${sheetId}`);
       return res.json([]);
     }
 
+    // Lemos apenas as colunas A, B e C (A2:C)
     const range = `${tabName}!A2:C`;
     
     const rows = await googleSheetsService.getRows(sheetId, range);
-    const students = (rows || []).map(row => ({
-      id: row[0],
-      name: row[1],
-      class: tabName, // Use tabName
-      status: row[2]
-    }));
+    const students = (rows || [])
+      .filter(row => {
+        // row[1] é a Coluna B (Nome)
+        const name = (row[1] || '').toString().trim();
+        
+        // Filtra cabeçalhos e linhas vazias
+        if (!name || name.toUpperCase() === 'NOME DOS ESTUDANTES') return false;
+        
+        // row[2] é a Coluna C (Status)
+        // Verificação direta e robusta na Coluna C
+        const status = (row[2] || '').toString().toLowerCase().trim();
+        
+        // Se a Coluna C contiver "inativo", "desativado" ou "inactive", remove o aluno
+        const isInactive = status.includes('inativo') || 
+                           status.includes('desativado') || 
+                           status.includes('inactive');
+        
+        return !isInactive;
+      })
+      .map(row => ({
+        id: row[0] || '',
+        name: row[1],
+        class: tabName,
+        status: row[2] || ''
+      }));
 
     res.json(students);
   } catch (error) {
