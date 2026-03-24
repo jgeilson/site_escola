@@ -309,6 +309,40 @@ app.get('/api/management/attendance/students/:className', async (req, res) => {
   }
 });
 
+app.get('/api/management/attendance/load/:className/:date', async (req, res) => {
+  const { className, date } = req.params;
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_ATTENDANCE || process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Attendance Sheet ID not configured');
+
+    const dt = new Date(date + 'T12:00:00');
+    const formattedDate = `${dt.getDate()}/${dt.getMonth() + 1}`;
+
+    const row2 = await googleSheetsService.getRowValues(sheetId, `${className}!2:2`);
+    
+    // Robust search: normalize both values for comparison (remove leading zeros)
+    const normalizeDate = (d: any) => {
+      if (!d) return '';
+      return d.toString().trim().split('/').map((p: string) => parseInt(p, 10).toString()).join('/');
+    };
+
+    const searchDate = normalizeDate(formattedDate);
+    const colIndex = row2.findIndex(val => normalizeDate(val) === searchDate);
+
+    if (colIndex === -1) {
+      return res.json({ found: false });
+    }
+
+    const colLetter = columnToLetter(colIndex + 1);
+    const rows = await googleSheetsService.getAllValues(sheetId, `${className}!${colLetter}4:${colLetter}`);
+    const attendance = rows.map(r => r[0] || '');
+
+    res.json({ found: true, attendance });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.post('/api/management/attendance/save', async (req, res) => {
   const { className, statusArray, date, responsible } = req.body;
   try {
@@ -316,23 +350,43 @@ app.post('/api/management/attendance/save', async (req, res) => {
     if (!sheetId) throw new Error('Attendance Sheet ID not configured');
 
     await googleSheetsService.runExclusive(async (service) => {
-      // 1. Identify next column using row 2
+      // 1. Identify column using row 2 (check for existing date)
       const row2 = await service.getRowValues(sheetId, `${className}!2:2`);
-      let nextCol = row2.length + 1;
-      if (nextCol < 3) nextCol = 3;
+      
+      // 2. Format date (D/M format to match user's sheet)
+      const dt = new Date(date + 'T12:00:00'); // Use noon to avoid timezone issues
+      const formattedDate = `${dt.getDate()}/${dt.getMonth() + 1}`;
+      const daysPt = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
+      const daySem = daysPt[dt.getDay()];
 
-      const colLetter = columnToLetter(nextCol);
+      // Robust search: normalize both values for comparison (remove leading zeros)
+      const normalizeDate = (d: any) => {
+        if (!d) return '';
+        return d.toString().trim().split('/').map((p: string) => parseInt(p, 10).toString()).join('/');
+      };
+
+      const searchDate = normalizeDate(formattedDate);
+      const existingColIndex = row2.findIndex(val => normalizeDate(val) === searchDate);
+      
+      let targetCol: number;
+      
+      if (existingColIndex !== -1) {
+        // If date exists, only allow update if explicitly requested
+        if (!req.body.allowUpdate) {
+          throw new Error(`Já existe uma frequência registrada para a data ${formattedDate} nesta turma. Verifique a data ou confirme a edição.`);
+        }
+        targetCol = existingColIndex + 1;
+      } else {
+        targetCol = row2.length + 1;
+        if (targetCol < 3) targetCol = 3;
+      }
+
+      const colLetter = columnToLetter(targetCol);
 
       // 1.5 Ensure sheet has enough rows and columns
       // Row 4 is where students start, so we need 4 + statusArray.length - 1
       const requiredRows = 4 + statusArray.length - 1;
-      await service.ensureDimensions(sheetId, className, requiredRows, nextCol);
-
-      // 2. Format date
-      const dt = new Date(date + 'T12:00:00'); // Use noon to avoid timezone issues
-      const formattedDate = `${dt.getDate().toString().padStart(2, '0')}/${(dt.getMonth() + 1).toString().padStart(2, '0')}`;
-      const daysPt = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
-      const daySem = daysPt[dt.getDay()];
+      await service.ensureDimensions(sheetId, className, requiredRows, targetCol);
 
       // 3. Update headers
       await service.updateCellInternal(sheetId, `${className}!${colLetter}2`, formattedDate);

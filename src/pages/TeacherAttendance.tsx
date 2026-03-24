@@ -29,10 +29,17 @@ export default function TeacherAttendance() {
   const [searchTerm, setSearchTerm] = useState('');
   const [message, setMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null);
   const [saved, setSaved] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
 
   useEffect(() => {
     fetchClasses();
   }, []);
+
+  useEffect(() => {
+    if (selectedClass) {
+      fetchStudents(selectedClass);
+    }
+  }, [selectedClass]);
 
   const fetchClasses = async () => {
     setLoading(true);
@@ -51,6 +58,9 @@ export default function TeacherAttendance() {
 
   const fetchStudents = async (className: string) => {
     setLoading(true);
+    setSaved(false);
+    setIsEditing(false);
+    setMessage(null);
     try {
       const res = await fetch(`/api/management/attendance/students/${className}`);
       const data = await res.json();
@@ -65,11 +75,37 @@ export default function TeacherAttendance() {
     }
   };
 
+  const loadAttendance = async () => {
+    if (!selectedClass || !date) return;
+    setLoading(true);
+    setSaved(false);
+    setIsEditing(false);
+    try {
+      const loadRes = await fetch(`/api/management/attendance/load/${selectedClass}/${date}`);
+      const loadData = await loadRes.json();
+
+      if (loadData.found && Array.isArray(loadData.attendance)) {
+        setAttendance(students.map((name, idx) => ({
+          name,
+          status: (loadData.attendance[idx] || 'P') as 'P' | 'F' | 'J'
+        })));
+        setIsEditing(true);
+        setMessage({ type: 'success', text: 'Presença carregada para edição.' });
+      } else {
+        setMessage({ type: 'error', text: 'Nenhuma presença encontrada para esta data.' });
+      }
+    } catch (err) {
+      console.error('Error loading attendance:', err);
+      setMessage({ type: 'error', text: 'Erro ao carregar presença.' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleClassSelect = (className: string) => {
     setSelectedClass(className);
     setSaved(false);
     setMessage(null);
-    fetchStudents(className);
   };
 
   const handleStatusChange = (index: number, status: 'P' | 'F' | 'J') => {
@@ -91,12 +127,13 @@ export default function TeacherAttendance() {
           className: selectedClass,
           statusArray: attendance,
           date,
-          responsible: user.name || 'Docente'
+          responsible: user.name || 'Docente',
+          allowUpdate: isEditing
         })
       });
       const data = await res.json();
       if (data.success) {
-        setMessage({ type: 'success', text: 'Chamada salva com sucesso na planilha!' });
+        setMessage({ type: 'success', text: isEditing ? 'Chamada atualizada com sucesso!' : 'Chamada salva com sucesso na planilha!' });
         setSaved(true);
       } else {
         throw new Error(data.error || 'Erro ao salvar');
@@ -126,10 +163,24 @@ export default function TeacherAttendance() {
             <input 
               type="date" 
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                setDate(e.target.value);
+                setSaved(false);
+                setIsEditing(false);
+                setMessage(null);
+              }}
               className="pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
             />
           </div>
+          {selectedClass && (
+            <button
+              onClick={loadAttendance}
+              disabled={loading}
+              className="flex items-center gap-2 px-4 py-2 bg-amber-100 text-amber-800 rounded-xl text-sm font-bold hover:bg-amber-200 transition-all disabled:opacity-50"
+            >
+              Editar Existente
+            </button>
+          )}
         </div>
       </div>
 
@@ -311,7 +362,7 @@ export default function TeacherAttendance() {
                       ) : (
                         <>
                           <Save size={20} />
-                          Finalizar e Salvar
+                          {isEditing ? 'Atualizar Chamada' : 'Finalizar e Salvar'}
                         </>
                       )}
                     </button>
