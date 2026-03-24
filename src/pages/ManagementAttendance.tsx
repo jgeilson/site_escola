@@ -204,11 +204,19 @@ export default function ManagementAttendance() {
                   </div>
 
                   <div className="flex items-center gap-4 text-sm font-bold">
-                    <span className="text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full">
-                      {attendance.filter(a => a.status === 'P').length} Presentes
+                    <div className="hidden sm:flex gap-2 mr-2">
+                      <button 
+                        onClick={() => setAttendance(attendance.map(a => ({ ...a, status: 'F' })))}
+                        className="text-[10px] uppercase tracking-wider bg-red-100 text-red-700 px-3 py-1.5 rounded-lg hover:bg-red-200 transition-colors"
+                      >
+                        Todos Faltas
+                      </button>
+                    </div>
+                    <span className="text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full whitespace-nowrap">
+                      {attendance.filter(a => a.status === 'P').length} P
                     </span>
-                    <span className="text-red-500 bg-red-50 px-3 py-1 rounded-full">
-                      {attendance.filter(a => a.status === 'F').length} Faltas
+                    <span className="text-red-500 bg-red-50 px-3 py-1 rounded-full whitespace-nowrap">
+                      {attendance.filter(a => a.status === 'F').length} F
                     </span>
                   </div>
                 </div>

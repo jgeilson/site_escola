@@ -20,6 +20,19 @@ interface OccurrencesListProps {
   currentUser: string;
 }
 
+const OCCURRENCE_TYPES = [
+  'Atraso',
+  'Indisciplina em sala',
+  'Falta de material',
+  'Conflito entre alunos',
+  'Uso indevido de celular',
+  'Desrespeito ao professor',
+  'Destaque Positivo',
+  'Não realizou tarefa',
+  'Saída antecipada',
+  'Outros'
+];
+
 export default function OccurrencesList({ 
   occurrences, 
   showAddButton = false,
@@ -295,14 +308,15 @@ export default function OccurrencesList({
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-500 uppercase">Tipo</label>
-                  <input 
+                  <select 
                     required
-                    type="text" 
                     value={newOccurrence.type}
                     onChange={e => setNewOccurrence({...newOccurrence, type: e.target.value})}
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm"
-                    placeholder="Ex: Atraso"
-                  />
+                  >
+                    <option value="">Selecione o tipo</option>
+                    {OCCURRENCE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                  </select>
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-500 uppercase">Data</label>

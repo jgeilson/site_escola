@@ -9,9 +9,12 @@ import {
   Loader2,
   ChevronRight,
   Search,
-  Calendar
+  Calendar,
+  FileText
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { 
   BarChart, 
   Bar, 
@@ -35,6 +38,8 @@ interface IndividualStat {
 interface ClassStats {
   totalClasses: number;
   classFrequency: string;
+  trend: number;
+  heatmap: { day: string, freq: number }[];
   individuals: IndividualStat[];
 }
 
@@ -45,6 +50,7 @@ export default function ManagementReports() {
   const [loading, setLoading] = useState(false);
   const [statsLoading, setStatsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [showOnlyAlerts, setShowOnlyAlerts] = useState(false);
 
   useEffect(() => {
     fetchClasses();
@@ -78,19 +84,73 @@ export default function ManagementReports() {
     }
   };
 
+  const exportToPDF = () => {
+    if (!stats || !selectedClass) return;
+
+    const doc = new jsPDF();
+    const now = new Date().toLocaleDateString('pt-BR');
+
+    // Header
+    doc.setFontSize(20);
+    doc.setTextColor(17, 82, 212); // Primary color (approx)
+    doc.text('Relatório Administrativo de Frequência', 14, 22);
+    
+    doc.setFontSize(12);
+    doc.setTextColor(100, 116, 139); // Slate-500
+    doc.text(`Turma: ${selectedClass}`, 14, 32);
+    doc.text(`Data de Emissão: ${now}`, 14, 38);
+    doc.text(`Frequência Geral: ${stats.classFrequency} (${stats.trend > 0 ? '+' : ''}${stats.trend}%)`, 14, 44);
+
+    // Heatmap Summary
+    doc.setFontSize(10);
+    doc.text('Frequência por Dia:', 14, 52);
+    const heatmapStr = stats.heatmap.map(h => `${h.day}: ${h.freq}%`).join(' | ');
+    doc.text(heatmapStr, 14, 58);
+
+    // Table
+    const tableData = stats.individuals.map(i => [
+      i.name,
+      i.p,
+      i.f,
+      i.criticalDay,
+      i.consecutive.toString(),
+      i.alert ? 'ALERTA' : 'OK'
+    ]);
+
+    autoTable(doc, {
+      startY: 65,
+      head: [['Aluno', 'Freq (%)', 'Faltas (%)', 'Dia Crítico', 'Seguidas', 'Status']],
+      body: tableData,
+      headStyles: { fillColor: [17, 82, 212] },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      didParseCell: (data) => {
+        if (data.section === 'body' && data.column.index === 5 && data.cell.text[0] === 'ALERTA') {
+          data.cell.styles.textColor = [239, 68, 68]; // Red
+          data.cell.styles.fontStyle = 'bold';
+        }
+      }
+    });
+
+    doc.save(`Relatorio_Gestao_${selectedClass}_${now.replace(/\//g, '-')}.pdf`);
+  };
+
   const handleClassSelect = (className: string) => {
     setSelectedClass(className);
     fetchStats(className);
   };
 
   const filteredIndividuals = stats?.individuals.filter(i => 
-    i.name.toLowerCase().includes(searchTerm.toLowerCase())
+    i.name.toLowerCase().includes(searchTerm.toLowerCase()) &&
+    (!showOnlyAlerts || i.alert)
   ) || [];
 
-  const chartData = stats?.individuals.slice(0, 10).map(i => ({
-    name: i.name.split(' ')[0],
-    frequencia: parseInt(i.p)
-  })) || [];
+  const chartData = [...(stats?.individuals || [])]
+    .sort((a, b) => parseInt(b.f) - parseInt(a.f))
+    .slice(0, 10)
+    .map(i => ({
+      name: i.name.split(' ').slice(0, 2).join(' '),
+      faltas: parseInt(i.f)
+    }));
 
   return (
     <DashboardLayout role="gestao">
@@ -160,6 +220,17 @@ export default function ManagementReports() {
                 className="space-y-8"
               >
                 {/* Summary Cards */}
+                <div className="flex items-center justify-between">
+                  <h3 className="font-black text-slate-900 text-xl">Visão Geral</h3>
+                  <button
+                    onClick={exportToPDF}
+                    className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-xl font-bold text-sm hover:bg-primary/90 transition-all shadow-lg shadow-primary/20"
+                  >
+                    <FileText size={18} />
+                    Exportar PDF
+                  </button>
+                </div>
+
                 <div className="grid md:grid-cols-3 gap-6">
                   <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
                     <div className="size-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
@@ -173,7 +244,14 @@ export default function ManagementReports() {
                       <CheckCircle2 size={24} />
                     </div>
                     <p className="text-slate-500 text-sm font-medium">Frequência da Turma</p>
-                    <h3 className="text-2xl font-black text-slate-900">{stats.classFrequency}</h3>
+                    <div className="flex items-baseline gap-2">
+                      <h3 className="text-2xl font-black text-slate-900">{stats.classFrequency}</h3>
+                      {stats.trend !== 0 && (
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-lg ${stats.trend > 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'}`}>
+                          {stats.trend > 0 ? '+' : ''}{stats.trend}%
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
                     <div className="size-12 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mb-4">
@@ -186,42 +264,95 @@ export default function ManagementReports() {
                   </div>
                 </div>
 
-                {/* Chart */}
-                <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
-                  <h3 className="font-black text-slate-900 mb-6 px-2">Top 10 Frequência (%)</h3>
-                  <div className="h-64 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartData}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                        <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }} />
-                        <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }} domain={[0, 100]} />
-                        <Tooltip 
-                          cursor={{ fill: '#f8fafc' }}
-                          contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                {/* Charts Section */}
+                <div className="grid lg:grid-cols-2 gap-8">
+                  {/* Absence Chart */}
+                  <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
+                    <h3 className="font-black text-slate-900 mb-6 px-2">Top 10 Maiores Faltas (%)</h3>
+                    <div className="h-64 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={chartData}>
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                          <XAxis 
+                          dataKey="name" 
+                          tickFormatter={(val) => val.split(' ')[0]}
+                          axisLine={false} 
+                          tickLine={false} 
+                          interval={0}
+                          angle={-45}
+                          textAnchor="end"
+                          height={70}
+                          tick={{ fontSize: 9, fontWeight: 700, fill: '#64748b' }} 
                         />
-                        <Bar dataKey="frequencia" radius={[6, 6, 0, 0]}>
-                          {chartData.map((entry, index) => (
-                            <Cell key={`cell-${index}`} fill={entry.frequencia < 75 ? '#ef4444' : '#1152d4'} />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
+                          <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }} />
+                          <Tooltip 
+                            cursor={{ fill: '#f8fafc' }}
+                            contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                            formatter={(value: number) => [`${value}%`, 'Faltas']}
+                          />
+                          <Bar dataKey="faltas" radius={[6, 6, 0, 0]}>
+                            {chartData.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.faltas >= 25 ? '#ef4444' : '#f59e0b'} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  {/* Heatmap Chart */}
+                  <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
+                    <h3 className="font-black text-slate-900 mb-6 px-2">Mapa de Calor (Freq. por Dia)</h3>
+                    <div className="h-64 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={stats.heatmap}>
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                          <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }} />
+                          <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }} domain={[0, 100]} />
+                          <Tooltip 
+                            cursor={{ fill: '#f8fafc' }}
+                            contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                            formatter={(value: number) => [`${value}%`, 'Frequência']}
+                          />
+                          <Bar dataKey="freq" radius={[6, 6, 0, 0]}>
+                            {stats.heatmap.map((entry, index) => {
+                              let color = '#10b981'; // Green (> 85)
+                              if (entry.freq < 75) color = '#ef4444'; // Red (< 75)
+                              else if (entry.freq <= 85) color = '#f59e0b'; // Yellow (75-85)
+                              return <Cell key={`cell-${index}`} fill={color} />;
+                            })}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
                   </div>
                 </div>
 
                 {/* Detailed Table */}
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between px-2">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-2">
                     <h3 className="font-black text-slate-900">Relatório Individual</h3>
-                    <div className="relative w-64">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                      <input 
-                        type="text"
-                        placeholder="Filtrar aluno..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-primary/20 outline-none"
-                      />
+                    <div className="flex items-center gap-4">
+                      <button
+                        onClick={() => setShowOnlyAlerts(!showOnlyAlerts)}
+                        className={`px-4 py-2 rounded-xl font-bold text-xs transition-all ${
+                          showOnlyAlerts 
+                            ? 'bg-red-50 text-red-600 border border-red-100' 
+                            : 'bg-slate-50 text-slate-500 border border-slate-100'
+                        }`}
+                      >
+                        Apenas Alertas
+                      </button>
+                      <div className="relative w-64">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                        <input 
+                          type="text"
+                          placeholder="Filtrar aluno..."
+                          value={searchTerm}
+                          onChange={(e) => setSearchTerm(e.target.value)}
+                          className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-primary/20 outline-none"
+                        />
+                      </div>
                     </div>
                   </div>
 

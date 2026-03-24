@@ -78,6 +78,63 @@ app.get(['/api/health', '/api/heath'], async (req, res) => {
   });
 });
 
+// Instagram Feed Proxy
+app.get('/api/instagram-feed', async (req, res) => {
+  try {
+    const sheetId = process.env.VITE_GOOGLE_SHEET_ID;
+    if (!sheetId) {
+      return res.status(400).json({ error: 'VITE_GOOGLE_SHEET_ID não configurado no servidor' });
+    }
+
+    if (sheetId.startsWith('2PACX-')) {
+      return res.status(400).json({ 
+        error: 'ID de planilha inválido para o servidor. Use o ID padrão da URL da planilha (ex: 1abc...), não o ID de publicação (2PACX-).' 
+      });
+    }
+
+    // Fetch all values from the first sheet (assuming it's the one with embeds)
+    let rows;
+    try {
+      const sheets = await googleSheetsService.getSheets(sheetId);
+      const firstSheet = sheets[0] || 'Sheet1';
+      rows = await googleSheetsService.getAllValues(sheetId, `${firstSheet}!A:A`);
+    } catch (sheetError: any) {
+      console.error('Error accessing Google Sheet:', sheetError.message);
+      return res.status(500).json({ 
+        error: `Erro ao acessar a planilha: ${sheetError.message}. Verifique se o ID está correto e se a planilha foi compartilhada com o e-mail da conta de serviço.` 
+      });
+    }
+    
+    if (!rows || rows.length === 0) {
+      return res.json([]);
+    }
+
+    // Extract embed codes (skip header if it looks like one)
+    let startIndex = 0;
+    const firstRow = rows[0][0] || '';
+    if (firstRow.toLowerCase().includes('embed') || firstRow.toLowerCase().includes('codigo') || firstRow.includes('<blockquote')) {
+      // If it's a header, skip it, UNLESS it's already an embed code
+      if (!firstRow.includes('<blockquote')) {
+        startIndex = 1;
+      }
+    }
+
+    const embeds = rows.slice(startIndex)
+      .filter(row => row[0] && row[0].trim().length > 0)
+      .map((row, index) => ({
+        id: index + 1,
+        html: row[0]
+      }))
+      .reverse() // Newest first
+      .slice(0, 3); // Limit to 3
+
+    res.json(embeds);
+  } catch (error: any) {
+    console.error('Error fetching Instagram feed from server:', error);
+    res.status(500).json({ error: `Erro inesperado ao buscar feed: ${error.message}` });
+  }
+});
+
 // Auth Login
 app.post('/api/auth/login', loginLimiter, async (req, res) => {
   console.log('Login attempt:', req.body.username, req.body.role);
@@ -237,20 +294,12 @@ app.get('/api/management/attendance/students/:className', async (req, res) => {
     if (!sheetId) throw new Error('Attendance Sheet ID not configured');
     
     // Conforme informado, na planilha de frequência os estudantes estão a partir da linha 4
-    // Lemos B e C (Nome e Status)
-    const rows = await googleSheetsService.getAllValues(sheetId, `${className}!B4:C`);
+    // Lemos apenas a Coluna B (Nome)
+    const rows = await googleSheetsService.getAllValues(sheetId, `${className}!B4:B`);
     const students = rows
       .filter(r => {
         const name = (r[0] || '').toString().trim();
-        if (!name || name.toUpperCase() === 'NOME DOS ESTUDANTES') return false;
-        
-        // Verifica o status na Coluna C da planilha de frequência (índice 1 aqui pois começamos na B)
-        const status = (r[1] || '').toString().toLowerCase().trim();
-        const isInactive = status.includes('inativo') || 
-                           status.includes('desativado') || 
-                           status.includes('inactive');
-        
-        return !isInactive;
+        return name && name.toUpperCase() !== 'NOME DOS ESTUDANTES';
       })
       .map(r => r[0]);
     
@@ -347,30 +396,66 @@ app.get('/api/management/attendance/stats/:className', async (req, res) => {
     const data = await googleSheetsService.getAllValues(sheetId, `${className}!A1:ZZ`);
     if (data.length < 4) return res.json(null);
 
-    const headerDates = data[1].slice(2); // Row 2, from Col C
+    // Row 2 has dates, Row 3 has day names (SEG, TER, etc.)
+    const headerDates = data[1].slice(2); 
+    const headerDays = data[2] ? data[2].slice(2) : [];
     const studentsData = data.slice(3); // From Row 4
 
     let totalClassFreq = 0;
     const individuals = [];
-    const validStudents = studentsData.filter(r => r[1] && r[1].trim().toUpperCase() !== 'NOME DOS ESTUDANTES');
+    
+    // Filter out header rows
+    const validStudents = studentsData.filter(r => {
+      const name = (r[1] || '').toString().trim();
+      return name && name.toUpperCase() !== 'NOME DOS ESTUDANTES';
+    });
+
+    if (validStudents.length === 0) {
+      return res.json({
+        totalClasses: headerDates.length,
+        classFrequency: "0%",
+        individuals: []
+      });
+    }
+
+    const dayMap: Record<string, string> = {
+      'SEG': 'Segunda',
+      'TER': 'Terça',
+      'QUA': 'Quarta',
+      'QUI': 'Quinta',
+      'SEX': 'Sexta',
+      'SÁB': 'Sábado',
+      'DOM': 'Domingo'
+    };
+
+    const classDayStats: Record<string, { p: number, total: number }> = {};
 
     for (const row of validStudents) {
       const name = row[1];
-      const history = row.slice(2);
+      // Attendance starts from Column C (index 2)
+      const history = row.slice(2); 
       
       let p = 0, f = 0, j = 0, started = false;
       const realHistory: string[] = [];
-      const dayAbsences: Record<string, number> = {};
+      const dayOfWeekAbsences: Record<string, number> = {};
 
       history.forEach((status, idx) => {
         if (!started && ["P", "F", "J"].includes(status)) started = true;
         if (started) {
           realHistory.push(status);
+          
+          const dayShort = headerDays[idx] || "-";
+          const dayFull = dayMap[dayShort] || dayShort;
+
+          // Class heatmap stats
+          if (!classDayStats[dayFull]) classDayStats[dayFull] = { p: 0, total: 0 };
+          classDayStats[dayFull].total++;
+          if (status === "P") classDayStats[dayFull].p++;
+
           if (status === "P") p++;
           else if (status === "F") {
             f++;
-            const day = headerDates[idx] || "-";
-            dayAbsences[day] = (dayAbsences[day] || 0) + 1;
+            dayOfWeekAbsences[dayFull] = (dayOfWeekAbsences[dayFull] || 0) + 1;
           }
           else if (status === "J") j++;
         }
@@ -387,7 +472,9 @@ app.get('/api/management/attendance/stats/:className', async (req, res) => {
       const pPerc = total > 0 ? (p / total) * 100 : 0;
       const fPerc = total > 0 ? (f / total) * 100 : 0;
       
-      const criticalDay = Object.keys(dayAbsences).reduce((a, b) => dayAbsences[a] > dayAbsences[b] ? a : b, "-");
+      const criticalDay = Object.keys(dayOfWeekAbsences).length > 0 
+        ? Object.keys(dayOfWeekAbsences).reduce((a, b) => dayOfWeekAbsences[a] >= dayOfWeekAbsences[b] ? a : b)
+        : "-";
 
       totalClassFreq += pPerc;
       individuals.push({
@@ -400,9 +487,39 @@ app.get('/api/management/attendance/stats/:className', async (req, res) => {
       });
     }
 
+    // Calculate Heatmap (Always Monday to Friday)
+    const order = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'];
+    const heatmap = order.map(day => {
+      const stats = classDayStats[day];
+      return {
+        day,
+        freq: stats ? Math.round((stats.p / stats.total) * 100) : 0
+      };
+    });
+
+    // Calculate Trend (Last 3 sessions vs Previous 3 sessions)
+    let trend = 0;
+    if (headerDates.length >= 6) {
+      const last3 = validStudents.reduce((acc, row) => {
+        const hist = row.slice(-3);
+        const p = hist.filter(s => s === 'P').length;
+        return acc + (p / 3);
+      }, 0) / validStudents.length;
+
+      const prev3 = validStudents.reduce((acc, row) => {
+        const hist = row.slice(-6, -3);
+        const p = hist.filter(s => s === 'P').length;
+        return acc + (p / 3);
+      }, 0) / validStudents.length;
+
+      trend = Math.round((last3 - prev3) * 100);
+    }
+
     res.json({
       totalClasses: headerDates.length,
       classFrequency: `${Math.round(totalClassFreq / validStudents.length)}%`,
+      trend,
+      heatmap,
       individuals
     });
   } catch (error: any) {
@@ -411,9 +528,69 @@ app.get('/api/management/attendance/stats/:className', async (req, res) => {
   }
 });
 
+app.get('/api/student/attendance/:studentName', async (req, res) => {
+  const { studentName } = req.params;
+  const className = req.query.class as string;
+  
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_ATTENDANCE || process.env.GOOGLE_SHEET_ID_STUDENTS;
+    if (!sheetId) throw new Error('Attendance Sheet ID not configured');
+
+    if (!className) throw new Error('Class name is required');
+
+    const data = await googleSheetsService.getAllValues(sheetId, `${className}!A1:ZZ`);
+    if (data.length < 4) return res.json(null);
+
+    const headerDates = data[1].slice(2); // Row 2, from Col C
+    const studentsData = data.slice(3); // From Row 4
+
+    const studentRow = studentsData.find(r => (r[1] || '').toString().trim() === studentName);
+    if (!studentRow) return res.json(null);
+
+    const history = studentRow.slice(2);
+    let p = 0, f = 0, j = 0, started = false;
+    const realHistory: { date: string, status: string }[] = [];
+
+    history.forEach((status, idx) => {
+      if (!started && ["P", "F", "J"].includes(status)) started = true;
+      if (started) {
+        const date = headerDates[idx] || "-";
+        realHistory.push({ date, status });
+        if (status === "P") p++;
+        else if (status === "F") f++;
+        else if (status === "J") j++;
+      }
+    });
+
+    const total = realHistory.length;
+    const rate = total > 0 ? ((p / total) * 100).toFixed(1) : "0";
+
+    res.json({
+      summary: {
+        present: p,
+        absent: f,
+        justified: j,
+        total,
+        rate: `${rate}%`
+      },
+      history: realHistory.reverse() // Show most recent first
+    });
+  } catch (error: any) {
+    console.error('Student stats error:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Management Occurrences
+let occurrencesCache: { data: any, timestamp: number } | null = null;
+const OCCURRENCES_CACHE_DURATION = 30 * 1000; // 30 seconds
+
 app.get('/api/management/occurrences', async (req, res) => {
   try {
+    if (occurrencesCache && (Date.now() - occurrencesCache.timestamp < OCCURRENCES_CACHE_DURATION)) {
+      return res.json(occurrencesCache.data);
+    }
+
     const sheetId = process.env.GOOGLE_SHEET_ID_OCCURRENCES;
     if (!sheetId) throw new Error('Occurrences Sheet ID not configured');
 
@@ -431,6 +608,7 @@ app.get('/api/management/occurrences', async (req, res) => {
         creator: row[8] // Column I
       }));
 
+    occurrencesCache = { data: occurrences, timestamp: Date.now() };
     res.json(occurrences);
   } catch (error) {
     console.error('Fetch occurrences error:', error);
@@ -458,6 +636,7 @@ app.post('/api/management/occurrences', async (req, res) => {
     ];
 
     await googleSheetsService.appendRow(sheetId, 'Occurrences!A:I', newRow);
+    occurrencesCache = null; // Clear cache
     res.json({ success: true, id });
   } catch (error) {
     console.error('Save occurrence error:', error);
@@ -507,6 +686,7 @@ app.put('/api/management/occurrences/:id', async (req, res) => {
       await service.updateRowInternal(sheetId, `Occurrences!A${actualRowIndex}:K${actualRowIndex}`, currentRow);
     });
 
+    occurrencesCache = null; // Clear cache
     res.json({ success: true });
   } catch (error: any) {
     console.error('Update occurrence error:', error);
@@ -515,53 +695,89 @@ app.put('/api/management/occurrences/:id', async (req, res) => {
 });
 
 // Students List
+let studentsCache: { data: any, timestamp: number } | null = null;
+const STUDENTS_CACHE_DURATION = 60 * 1000; // 1 minute
+
 app.get('/api/management/students', async (req, res) => {
   const { className } = req.query;
   try {
+    // Return cache if no class filter and cache is valid
+    if (!className && studentsCache && (Date.now() - studentsCache.timestamp < STUDENTS_CACHE_DURATION)) {
+      return res.json(studentsCache.data);
+    }
+
     const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
     if (!sheetId) throw new Error('Students Sheet ID not configured');
 
     const sheets = await googleSheetsService.getSheets(sheetId);
     
-    // Determine the tab name
-    const tabName = (className as string)?.trim() || 'Students';
+    // Determine which tabs to read
+    let tabsToRead: string[] = [];
+    if (className) {
+      const tabName = (className as string).trim();
+      if (sheets.includes(tabName)) {
+        tabsToRead = [tabName];
+      }
+    } else {
+      // If no class specified, read all tabs except 'dados' and 'Students' (if they are internal/template)
+      tabsToRead = sheets.filter(s => s !== 'dados' && s !== 'Students' && s !== 'Grades' && s !== 'Occurrences');
+      
+      // If after filtering we have nothing, and 'Students' exists, maybe 'Students' IS the main list
+      if (tabsToRead.length === 0 && sheets.includes('Students')) {
+        tabsToRead = ['Students'];
+      }
+    }
     
-    if (!sheets.includes(tabName)) {
-      console.warn(`Tab ${tabName} not found in spreadsheet ${sheetId}`);
+    if (tabsToRead.length === 0) {
       return res.json([]);
     }
 
-    // Lemos apenas as colunas A, B e C (A2:C)
-    const range = `${tabName}!A2:C`;
-    
-    const rows = await googleSheetsService.getRows(sheetId, range);
-    const students = (rows || [])
-      .filter(row => {
-        // row[1] é a Coluna B (Nome)
-        const name = (row[1] || '').toString().trim();
-        
-        // Filtra cabeçalhos e linhas vazias
-        if (!name || name.toUpperCase() === 'NOME DOS ESTUDANTES') return false;
-        
-        // row[2] é a Coluna C (Status)
-        // Verificação direta e robusta na Coluna C
-        const status = (row[2] || '').toString().toLowerCase().trim();
-        
-        // Se a Coluna C contiver "inativo", "desativado" ou "inactive", remove o aluno
-        const isInactive = status.includes('inativo') || 
-                           status.includes('desativado') || 
-                           status.includes('inactive');
-        
-        return !isInactive;
-      })
-      .map(row => ({
-        id: row[0] || '',
-        name: row[1],
-        class: tabName,
-        status: row[2] || ''
-      }));
+    const allStudents: any[] = [];
 
-    res.json(students);
+    // Use batchGet to fetch all student data in one call
+    const ranges = tabsToRead.map(tab => `${tab}!A2:C`);
+    const valueRanges = await googleSheetsService.batchGet(sheetId, ranges);
+
+    for (let i = 0; i < tabsToRead.length; i++) {
+      const tabName = tabsToRead[i];
+      const rows = valueRanges[i]?.values;
+      if (!rows || rows.length === 0) continue;
+
+      const students = (rows || [])
+        .filter(row => {
+          // row[1] é a Coluna B (Nome)
+          const name = (row[1] || '').toString().trim();
+          
+          // Filtra cabeçalhos e linhas vazias
+          if (!name || name.toUpperCase() === 'NOME DOS ESTUDANTES') return false;
+          
+          // row[2] é a Coluna C (Status)
+          // Verificação direta e robusta na Coluna C
+          const status = (row[2] || '').toString().toLowerCase().trim();
+          
+          // Se a Coluna C contiver "inativo", "desativado" ou "inactive", remove o aluno
+          const isInactive = status.includes('inativo') || 
+                             status.includes('desativado') || 
+                             status.includes('inactive');
+          
+          return !isInactive;
+        })
+        .map(row => ({
+          id: row[0] || '',
+          name: row[1],
+          class: tabName,
+          status: row[2] || ''
+        }));
+      
+      allStudents.push(...students);
+    }
+
+    // Cache if no filter
+    if (!className) {
+      studentsCache = { data: allStudents, timestamp: Date.now() };
+    }
+
+    res.json(allStudents);
   } catch (error) {
     console.error('Fetch students error:', error);
     res.status(500).json({ error: 'Erro ao buscar alunos' });
@@ -569,8 +785,15 @@ app.get('/api/management/students', async (req, res) => {
 });
 
 // Classes List
+let classesCache: { data: any, timestamp: number } | null = null;
+const CLASSES_CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
+
 app.get('/api/management/classes', async (req, res) => {
   try {
+    if (classesCache && (Date.now() - classesCache.timestamp < CLASSES_CACHE_DURATION)) {
+      return res.json(classesCache.data);
+    }
+
     const sheetId = process.env.GOOGLE_SHEET_ID_STUDENTS;
     if (!sheetId) throw new Error('Students Sheet ID not configured');
 
@@ -578,6 +801,7 @@ app.get('/api/management/classes', async (req, res) => {
     // Filter out the default 'Students' sheet if it exists
     const classes = sheets.filter(sheet => sheet !== 'Students' && sheet !== 'dados');
     
+    classesCache = { data: classes, timestamp: Date.now() };
     res.json(classes);
   } catch (error) {
     console.error('Fetch classes error:', error);
@@ -586,23 +810,154 @@ app.get('/api/management/classes', async (req, res) => {
 });
 
 // Grades
+// Simple in-memory cache for performance data
+let performanceCache: { data: any, timestamp: number } | null = null;
+const CACHE_DURATION = 60 * 1000; // 1 minute
+
+// Management Performance Data
+app.get('/api/management/classes', async (req, res) => {
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_GRADES;
+    if (!sheetId) throw new Error('Grades Sheet ID not configured');
+
+    const sheets = await googleSheetsService.getSheets(sheetId);
+    const classTabs = sheets.filter(s => s !== 'dados' && s !== 'Grades' && s !== 'Students' && s !== 'Occurrences');
+    res.json(classTabs);
+  } catch (error) {
+    console.error('Fetch classes error:', error);
+    res.status(500).json({ error: 'Erro ao buscar turmas' });
+  }
+});
+
+app.get('/api/management/performance', async (req, res) => {
+  try {
+    const { grade: filterGrade, class: filterClass } = req.query;
+    
+    // Check cache if no filters are applied
+    if (!filterGrade && !filterClass && performanceCache && (Date.now() - performanceCache.timestamp < CACHE_DURATION)) {
+      return res.json(performanceCache.data);
+    }
+
+    const sheetId = process.env.GOOGLE_SHEET_ID_GRADES;
+    if (!sheetId) throw new Error('Grades Sheet ID not configured');
+
+    const sheets = await googleSheetsService.getSheets(sheetId);
+    // Filter class tabs (exclude internal tabs if any)
+    let classTabs = sheets.filter(s => s !== 'dados' && s !== 'Grades' && s !== 'Students' && s !== 'Occurrences');
+
+    // Filter by class (exact match) or grade (starts with)
+    if (filterClass) {
+      classTabs = classTabs.filter(tab => tab === filterClass.toString());
+    } else if (filterGrade) {
+      classTabs = classTabs.filter(tab => tab.startsWith(filterGrade.toString()));
+    }
+
+    const bimesterSums = [0, 0, 0, 0];
+    const bimesterCounts = [0, 0, 0, 0];
+
+    // Use batchGet to fetch all class data in one call
+    const ranges = classTabs.map(tab => `${tab}!A2:F`);
+    const valueRanges = await googleSheetsService.batchGet(sheetId, ranges);
+
+    for (const valueRange of valueRanges) {
+      const rows = valueRange.values;
+      if (!rows || rows.length === 0) continue;
+
+      let currentStudent = '';
+      for (const row of rows) {
+        // If Column A has a value, it's a new student
+        if (row[0] && row[0].trim()) {
+          currentStudent = row[0].trim();
+        }
+
+        // Columns C, D, E, F are B1, B2, B3, B4 (indices 2, 3, 4, 5)
+        for (let i = 0; i < 4; i++) {
+          const gradeStr = row[i + 2];
+          if (gradeStr && !isNaN(parseFloat(gradeStr.replace(',', '.')))) {
+            const grade = parseFloat(gradeStr.replace(',', '.'));
+            bimesterSums[i] += grade;
+            bimesterCounts[i]++;
+          }
+        }
+      }
+    }
+
+    const performanceData = [
+      { name: '1º BIM', desempenho: bimesterCounts[0] > 0 ? parseFloat((bimesterSums[0] / bimesterCounts[0]).toFixed(1)) : 0 },
+      { name: '2º BIM', desempenho: bimesterCounts[1] > 0 ? parseFloat((bimesterSums[1] / bimesterCounts[1]).toFixed(1)) : 0 },
+      { name: '3º BIM', desempenho: bimesterCounts[2] > 0 ? parseFloat((bimesterSums[2] / bimesterCounts[2]).toFixed(1)) : 0 },
+      { name: '4º BIM', desempenho: bimesterCounts[3] > 0 ? parseFloat((bimesterSums[3] / bimesterCounts[3]).toFixed(1)) : 0 },
+    ];
+
+    // Cache the result if no filters were applied
+    if (!filterGrade && !filterClass) {
+      performanceCache = { data: performanceData, timestamp: Date.now() };
+    }
+
+    res.json(performanceData);
+  } catch (error) {
+    console.error('Fetch performance error:', error);
+    res.status(500).json({ error: 'Erro ao buscar dados de desempenho' });
+  }
+});
+
 app.get('/api/student/grades/:username', async (req, res) => {
   const { username } = req.params;
   try {
     const sheetId = process.env.GOOGLE_SHEET_ID_GRADES;
     if (!sheetId) throw new Error('Grades Sheet ID not configured');
 
-    const rows = await googleSheetsService.getRows(sheetId, 'Grades!A2:G');
-    const userGrades = (rows || [])
-      .filter(row => row[0] === username)
-      .map(row => ({
-        subject: row[1],
-        b1: row[2],
-        b2: row[3],
-        b3: row[4],
-        b4: row[5],
-        final: row[6]
-      }));
+    const sheets = await googleSheetsService.getSheets(sheetId);
+    const classTabs = sheets.filter(s => s !== 'dados' && s !== 'Grades' && s !== 'Students' && s !== 'Occurrences');
+
+    let userGrades: any[] = [];
+
+    // Use batchGet to fetch all class data in one call
+    const ranges = classTabs.map(tab => `${tab}!A2:F`);
+    const valueRanges = await googleSheetsService.batchGet(sheetId, ranges);
+
+    for (const valueRange of valueRanges) {
+      const rows = valueRange.values;
+      if (!rows || rows.length === 0) continue;
+
+      let foundStudent = false;
+      let studentGrades: any[] = [];
+
+      for (const row of rows) {
+        const studentInRow = (row[0] || '').toString().trim();
+        if (studentInRow) {
+          if (foundStudent) break; // Already finished this student
+          if (studentInRow.toLowerCase() === username.toLowerCase()) {
+            foundStudent = true;
+          }
+        }
+
+        if (foundStudent) {
+          const b1 = parseFloat((row[2] || '0').toString().replace(',', '.'));
+          const b2 = parseFloat((row[3] || '0').toString().replace(',', '.'));
+          const b3 = parseFloat((row[4] || '0').toString().replace(',', '.'));
+          const b4 = parseFloat((row[5] || '0').toString().replace(',', '.'));
+          
+          // Calculate average of non-zero bimesters
+          const grades = [b1, b2, b3, b4].filter(g => g > 0);
+          const final = grades.length > 0 ? (grades.reduce((a, b) => a + b, 0) / grades.length).toFixed(1) : '0.0';
+
+          studentGrades.push({
+            subject: row[1],
+            b1: row[2] || '-',
+            b2: row[3] || '-',
+            b3: row[4] || '-',
+            b4: row[5] || '-',
+            final: final
+          });
+        }
+      }
+
+      if (foundStudent) {
+        userGrades = studentGrades;
+        break;
+      }
+    }
 
     res.json(userGrades);
   } catch (error) {

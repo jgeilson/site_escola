@@ -55,7 +55,7 @@ export default function DashboardLayout({
 
   const teacherMenu = [
     { name: 'Painel Geral', path: '/dashboard/docente', icon: LayoutDashboard },
-    { name: 'Frequência', path: '/dashboard/docente/frequencia', icon: Calendar },
+    { name: 'Estatísticas', path: '/dashboard/docente/estatisticas', icon: FileText },
     { name: 'Planos de Aula', path: '/dashboard/docente/planos', icon: Calendar },
     { name: 'Ocorrências', path: '/dashboard/docente/ocorrencias', icon: AlertTriangle },
   ];
@@ -92,8 +92,13 @@ export default function DashboardLayout({
     <div className="flex flex-col h-full">
       <div className="p-6 border-b border-slate-100">
         <Link to="/" className="flex items-center gap-2 text-primary group">
-          <div className={`size-8 ${colors[role]} rounded-lg flex items-center justify-center text-white group-hover:rotate-12 transition-transform`}>
-            <GraduationCap size={18} />
+          <div className={`size-8 ${colors[role]} rounded-lg flex items-center justify-center p-1 group-hover:rotate-12 transition-transform`}>
+            <img 
+              src="https://lh3.googleusercontent.com/d/1EEabkHDZslOSkC5herk521i5qBZntjfg" 
+              alt="Logo" 
+              className="w-full h-full object-contain brightness-0 invert"
+              referrerPolicy="no-referrer"
+            />
           </div>
           <span className="font-black text-slate-900">{portalNames[role]}</span>
         </Link>

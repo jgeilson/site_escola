@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import DashboardLayout from '../components/DashboardLayout';
 import { FileText, Download, TrendingUp, Filter, Loader2, BrainCircuit } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
 import { GoogleGenAI } from "@google/genai";
 
 export default function ManagementOccurrenceReports() {
   const [occurrences, setOccurrences] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedStudent, setSelectedStudent] = useState('');
+  const [selectedType, setSelectedType] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [aiReport, setAiReport] = useState('');
@@ -72,12 +73,25 @@ export default function ManagementOccurrenceReports() {
 
   const filteredOccurrences = occurrences.filter(occ => {
     const matchStudent = selectedStudent ? occ.student === selectedStudent : true;
+    const matchType = selectedType ? occ.type === selectedType : true;
     const matchStart = startDate ? new Date(occ.date) >= new Date(startDate) : true;
     const matchEnd = endDate ? new Date(occ.date) <= new Date(endDate) : true;
-    return matchStudent && matchStart && matchEnd;
+    return matchStudent && matchType && matchStart && matchEnd;
   });
 
   const students = Array.from(new Set(occurrences.map(o => o.student))).sort();
+  const types = [
+    'Atraso',
+    'Indisciplina em sala',
+    'Falta de material',
+    'Conflito entre alunos',
+    'Uso indevido de celular',
+    'Desrespeito ao professor',
+    'Destaque Positivo',
+    'Não realizou tarefa',
+    'Saída antecipada',
+    'Outros'
+  ];
 
   const occurrencesByType = filteredOccurrences.reduce((acc: any, curr: any) => {
     acc[curr.type] = (acc[curr.type] || 0) + 1;
@@ -92,7 +106,24 @@ export default function ManagementOccurrenceReports() {
   }, {});
 
   const dataBySeverity = Object.entries(occurrencesBySeverity).map(([name, value]) => ({ name, value }));
-  const COLORS = ['#1152d4', '#10b981', '#f59e0b', '#ef4444'];
+  
+  const timelineData = filteredOccurrences.reduce((acc: any, curr: any) => {
+    const date = curr.date;
+    acc[date] = (acc[date] || 0) + 1;
+    return acc;
+  }, {});
+
+  const dataTimeline = Object.entries(timelineData)
+    .map(([date, count]) => ({ date, count }))
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+  const COLORS = ['#1152d4', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
+
+  const mostFrequentType = dataByType.length > 0 
+    ? dataByType.reduce((a, b) => a.value > b.value ? a : b).name 
+    : 'N/A';
+
+  const highSeverityCount = filteredOccurrences.filter(o => o.severity === 'Alta').length;
 
   if (loading) {
     return (
@@ -130,46 +161,99 @@ export default function ManagementOccurrenceReports() {
       </div>
 
       <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm mb-8 no-print">
-        <h3 className="font-bold text-slate-900 mb-4">Filtros de Relatório Individual</h3>
-        <div className="grid md:grid-cols-3 gap-4">
+        <h3 className="font-bold text-slate-900 mb-4">Filtros de Relatório</h3>
+        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
           <select 
             value={selectedStudent} 
             onChange={e => {
               setSelectedStudent(e.target.value);
               setAiReport('');
             }}
-            className="border border-slate-200 rounded-xl p-3"
+            className="border border-slate-200 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-primary"
           >
             <option value="">Todos os Estudantes</option>
             {students.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
-          <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="border border-slate-200 rounded-xl p-3" />
-          <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="border border-slate-200 rounded-xl p-3" />
+
+          <select 
+            value={selectedType} 
+            onChange={e => setSelectedType(e.target.value)}
+            className="border border-slate-200 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-primary"
+          >
+            <option value="">Todos os Tipos</option>
+            {types.map(t => <option key={t} value={t}>{t}</option>)}
+          </select>
+
+          <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="border border-slate-200 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+          <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="border border-slate-200 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
         </div>
       </div>
 
-      <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
-        <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
-          <p className="text-slate-500 text-sm font-medium">Total de Ocorrências</p>
-          <h3 className="text-2xl font-black text-slate-900">{filteredOccurrences.length}</h3>
+      <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10 no-print">
+        <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition-shadow">
+          <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">Total de Ocorrências</p>
+          <h3 className="text-3xl font-black text-slate-900">{filteredOccurrences.length}</h3>
+          <div className="mt-2 h-1 w-full bg-slate-100 rounded-full overflow-hidden">
+            <div className="h-full bg-primary" style={{ width: '100%' }}></div>
+          </div>
+        </div>
+        <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition-shadow">
+          <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">Severidade Alta</p>
+          <h3 className="text-3xl font-black text-red-600">{highSeverityCount}</h3>
+          <div className="mt-2 h-1 w-full bg-slate-100 rounded-full overflow-hidden">
+            <div 
+              className="h-full bg-red-500" 
+              style={{ width: `${filteredOccurrences.length > 0 ? (highSeverityCount / filteredOccurrences.length) * 100 : 0}%` }}
+            ></div>
+          </div>
+        </div>
+        <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition-shadow">
+          <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">Tipo Mais Frequente</p>
+          <h3 className="text-xl font-black text-slate-900 truncate" title={mostFrequentType}>{mostFrequentType}</h3>
+          <p className="text-[10px] text-slate-400 mt-1 uppercase font-bold">Padrão Identificado</p>
+        </div>
+        <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition-shadow">
+          <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">Estudantes Únicos</p>
+          <h3 className="text-3xl font-black text-emerald-600">
+            {new Set(filteredOccurrences.map(o => o.student)).size}
+          </h3>
+          <p className="text-[10px] text-slate-400 mt-1 uppercase font-bold">Envolvidos no período</p>
         </div>
       </div>
 
-      <div className="grid lg:grid-cols-3 gap-8">
+      <div className="grid lg:grid-cols-3 gap-8 mb-10">
         <div className="lg:col-span-2 bg-white p-8 rounded-3xl border border-slate-100 shadow-sm">
           <div className="flex justify-between items-center mb-6">
-            <h2 className="font-black text-slate-900">Ocorrências por Tipo</h2>
+            <h2 className="font-black text-slate-900">Volume de Ocorrências no Tempo</h2>
             <TrendingUp size={20} className="text-primary" />
           </div>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={dataByType}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" />
-                <YAxis />
-                <Tooltip />
-                <Bar dataKey="value" fill="#1152d4" />
-              </BarChart>
+              <LineChart data={dataTimeline}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis 
+                  dataKey="date" 
+                  axisLine={false} 
+                  tickLine={false} 
+                  tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }}
+                />
+                <YAxis 
+                  axisLine={false} 
+                  tickLine={false} 
+                  tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }}
+                />
+                <Tooltip 
+                  contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                />
+                <Line 
+                  type="monotone" 
+                  dataKey="count" 
+                  stroke="#1152d4" 
+                  strokeWidth={4} 
+                  dot={{ r: 4, fill: '#1152d4', strokeWidth: 2, stroke: '#fff' }}
+                  activeDot={{ r: 6, strokeWidth: 0 }}
+                />
+              </LineChart>
             </ResponsiveContainer>
           </div>
         </div>
@@ -178,15 +262,67 @@ export default function ManagementOccurrenceReports() {
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={dataBySeverity} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} fill="#8884d8" label>
+                <Pie 
+                  data={dataBySeverity} 
+                  dataKey="value" 
+                  nameKey="name" 
+                  cx="50%" 
+                  cy="50%" 
+                  innerRadius={60}
+                  outerRadius={80} 
+                  paddingAngle={5}
+                  fill="#8884d8"
+                >
                   {dataBySeverity.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
-                <Tooltip />
+                <Tooltip 
+                  contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                />
               </PieChart>
             </ResponsiveContainer>
           </div>
+          <div className="mt-4 space-y-2">
+            {dataBySeverity.map((entry, index) => (
+              <div key={index} className="flex items-center justify-between text-xs font-bold">
+                <div className="flex items-center gap-2">
+                  <div className="size-2 rounded-full" style={{ backgroundColor: COLORS[index % COLORS.length] }}></div>
+                  <span className="text-slate-500 uppercase">{entry.name}</span>
+                </div>
+                <span className="text-slate-900">{entry.value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm mb-10">
+        <div className="flex justify-between items-center mb-6">
+          <h2 className="font-black text-slate-900">Ocorrências por Tipo</h2>
+        </div>
+        <div className="h-64">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={dataByType}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+              <XAxis 
+                dataKey="name" 
+                axisLine={false} 
+                tickLine={false} 
+                tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }}
+              />
+              <YAxis 
+                axisLine={false} 
+                tickLine={false} 
+                tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }}
+              />
+              <Tooltip 
+                cursor={{ fill: '#f8fafc' }}
+                contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+              />
+              <Bar dataKey="value" fill="#1152d4" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       </div>
 
@@ -207,12 +343,81 @@ export default function ManagementOccurrenceReports() {
           </div>
           
           {aiReport && (
-            <div className="mb-8 p-6 bg-slate-50 rounded-2xl border border-slate-200">
-              <h3 className="font-bold text-slate-900 mb-2 flex items-center gap-2">
-                <BrainCircuit className="text-primary" size={20} />
-                Relatório Gerado por IA
-              </h3>
-              <p className="text-slate-700 whitespace-pre-wrap">{aiReport}</p>
+            <div className="mb-10 p-10 bg-white rounded-3xl border-2 border-slate-100 shadow-xl relative overflow-hidden">
+              <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-primary to-emerald-500"></div>
+              <div className="flex justify-between items-start mb-8">
+                <div>
+                  <h3 className="font-black text-2xl text-slate-900 flex items-center gap-3">
+                    <BrainCircuit className="text-primary" size={28} />
+                    Parecer Pedagógico IA
+                  </h3>
+                  <p className="text-slate-400 text-sm font-medium uppercase tracking-widest mt-1">Documento Gerado Automaticamente</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-bold text-slate-400 uppercase">Data de Emissão</p>
+                  <p className="text-sm font-black text-slate-900">{new Date().toLocaleDateString('pt-BR')}</p>
+                </div>
+              </div>
+              
+              <div className="prose prose-slate max-w-none">
+                <div className="text-slate-700 leading-relaxed text-lg space-y-4 font-serif italic">
+                  {aiReport.split('\n\n').map((para, i) => (
+                    <p key={i}>{para}</p>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-10 pt-8 border-t border-slate-100 flex justify-between items-end">
+                <div className="space-y-1">
+                  <div className="w-48 h-px bg-slate-300 mb-2"></div>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-tighter">Assinatura da Coordenação</p>
+                </div>
+                <button 
+                  onClick={() => {
+                    const printWindow = window.open('', '_blank');
+                    if (printWindow) {
+                      printWindow.document.write(`
+                        <html>
+                          <head>
+                            <title>Parecer Pedagógico - ${selectedStudent}</title>
+                            <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+                            <style>
+                              @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+                              body { font-family: 'Inter', sans-serif; padding: 40px; }
+                              .serif { font-family: 'Georgia', serif; font-style: italic; }
+                            </style>
+                          </head>
+                          <body>
+                            <div class="max-w-3xl mx-auto border-t-8 border-blue-600 pt-8">
+                              <div class="flex justify-between mb-12">
+                                <div>
+                                  <h1 class="text-3xl font-black">Parecer Pedagógico</h1>
+                                  <p class="text-gray-500 uppercase text-xs tracking-widest">Estudante: ${selectedStudent}</p>
+                                </div>
+                                <div class="text-right text-sm">
+                                  <p class="font-bold">Data: ${new Date().toLocaleDateString('pt-BR')}</p>
+                                </div>
+                              </div>
+                              <div class="serif text-xl leading-relaxed text-gray-800 space-y-6">
+                                ${aiReport.split('\n\n').map(p => `<p>${p}</p>`).join('')}
+                              </div>
+                              <div class="mt-20 pt-10 border-t border-gray-200">
+                                <div class="w-64 border-b border-gray-400 mb-2"></div>
+                                <p class="text-xs uppercase font-bold text-gray-400">Coordenação Pedagógica</p>
+                              </div>
+                            </div>
+                            <script>window.print();</script>
+                          </body>
+                        </html>
+                      `);
+                      printWindow.document.close();
+                    }
+                  }}
+                  className="text-primary text-xs font-black uppercase tracking-widest hover:underline"
+                >
+                  Imprimir Apenas Parecer
+                </button>
+              </div>
             </div>
           )}
 

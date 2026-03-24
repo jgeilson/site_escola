@@ -12,6 +12,13 @@ body {
   @apply bg-background-light text-slate-900 antialiased;
 }
 
+/* Instagram Embed Standardization */
+.instagram-media {
+  margin: 0 !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+
 @media print {
   aside, header, .no-print {
     display: none !important;

@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { MapPin, Phone, Mail, Send, Clock, Navigation } from 'lucide-react';
+import { MapPin, Phone, Mail, Send, Clock, Navigation, Instagram, Facebook } from 'lucide-react';
 
 export default function Contact() {
   return (
@@ -22,7 +22,7 @@ export default function Contact() {
             </div>
             <div>
               <h3 className="text-slate-900 text-lg font-bold">Endereço</h3>
-              <p className="text-slate-600 text-sm">Rua das Flores, 123 - Bairro Milton Campos, São Paulo - SP</p>
+              <p className="text-slate-600 text-sm">R. Severina Maria Vasconcelos de Carvalho, S/N - Ernesto Geisel, João Pessoa - PB, 58077-156</p>
             </div>
           </div>
           <div className="flex flex-col gap-4 rounded-xl border border-primary/10 bg-white p-6 shadow-sm hover:shadow-md transition-shadow">
@@ -31,7 +31,17 @@ export default function Contact() {
             </div>
             <div>
               <h3 className="text-slate-900 text-lg font-bold">Telefone</h3>
-              <p className="text-slate-600 text-sm">(11) 4567-8900<br />(11) 98765-4321</p>
+              <p className="text-slate-600 text-sm">
+                (83) 9 9999 - 9999<br />
+                <a 
+                  href="https://wa.me/5583988888888" 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className="text-primary hover:underline font-semibold"
+                >
+                  (83) 9 8888 - 8888 (WhatsApp)
+                </a>
+              </p>
             </div>
           </div>
           <div className="flex flex-col gap-4 rounded-xl border border-primary/10 bg-white p-6 shadow-sm hover:shadow-md transition-shadow">
@@ -40,13 +50,23 @@ export default function Contact() {
             </div>
             <div>
               <h3 className="text-slate-900 text-lg font-bold">E-mail</h3>
-              <p className="text-slate-600 text-sm">contato@ecimiltoncampos.com.br<br />secretaria@ecimiltoncampos.com.br</p>
+              <p className="text-slate-600 text-sm">
+                25114905@see.pb.gov.br<br />
+                colegiomiltoncampos@gmail.com
+              </p>
+              <button 
+                onClick={() => document.getElementById('contact-form')?.scrollIntoView({ behavior: 'smooth' })}
+                className="text-primary text-xs font-bold mt-1 hover:underline flex items-center gap-1"
+              >
+                <Send size={12} />
+                Enviar mensagem via formulário
+              </button>
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-start">
-          <div className="bg-white p-8 rounded-2xl border border-primary/10 shadow-xl">
+          <div id="contact-form" className="bg-white p-8 rounded-2xl border border-primary/10 shadow-xl">
             <h2 className="text-slate-900 text-2xl font-bold mb-6">Envie uma Mensagem</h2>
             <form className="space-y-4" onSubmit={(e) => e.preventDefault()}>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -93,19 +113,13 @@ export default function Contact() {
 
           <div className="flex flex-col gap-6">
             <div className="rounded-2xl overflow-hidden border border-primary/10 shadow-lg h-[400px] relative group">
-              <img
-                src="https://lh3.googleusercontent.com/aida-public/AB6AXuAEJ7jRZuzRjhALfuXf4lzN50v_4CHtgiNTrqoXAV3RTvcPlgr1Ha4rAH9x5r5DtSvktKSuNjM-RHOK-Cf_KxbvDGLdPk004Co9J6gs6O5kpw420JdLTdusZlX2ckLbSGC9byEIgc6hwcb5mhzJKiwCLMZOwhmqRZb5Ct_SyFvr1eww1xuyP7TLjQw498gXA7t9e21PefhKmKVLbgR3YLeRR8RWBbjlmsO_pA-fa4ghX3BPEpE66tNaB0CwX0-AjznhZxqe4z7Yzcc"
-                alt="Localização"
-                className="w-full h-full object-cover"
-                referrerPolicy="no-referrer"
-              />
-              <div className="absolute inset-0 bg-primary/5 group-hover:bg-transparent transition-colors pointer-events-none"></div>
-              <div className="absolute bottom-4 left-4 right-4 bg-white/90 backdrop-blur-sm p-4 rounded-xl border border-primary/10">
-                <div className="flex items-center gap-3">
-                  <Navigation className="text-primary" size={20} />
-                  <p className="text-slate-900 font-semibold text-sm">Clique para ver no Google Maps</p>
-                </div>
-              </div>
+              <iframe
+                src="https://maps.google.com/maps?q=R.%20Severina%20Maria%20Vasconcelos%20de%20Carvalho%2C%20S%2FN%20-%20Ernesto%20Geisel%2C%20Jo%C3%A3o%20Pessoa%20-%20PB%2C%2058077-156&t=&z=15&ie=UTF8&iwloc=&output=embed"
+                className="w-full h-full border-0"
+                allowFullScreen
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              ></iframe>
             </div>
             <div className="bg-primary/5 p-6 rounded-2xl border border-primary/20">
               <h3 className="text-primary font-bold mb-2 flex items-center gap-2">
@@ -113,9 +127,8 @@ export default function Contact() {
                 Horário de Atendimento
               </h3>
               <ul className="text-slate-700 text-sm space-y-1">
-                <li className="flex justify-between"><span>Segunda a Sexta:</span> <span className="font-semibold">07:00 - 19:00</span></li>
-                <li className="flex justify-between"><span>Sábado:</span> <span className="font-semibold">08:00 - 12:00</span></li>
-                <li className="flex justify-between"><span>Domingo:</span> <span className="font-semibold italic">Fechado</span></li>
+                <li className="flex justify-between"><span>Segunda a Sexta:</span> <span className="font-semibold">07:00 - 17:00</span></li>
+                <li className="flex justify-between"><span>Sábado e Domingo:</span> <span className="font-semibold italic">Fechado</span></li>
               </ul>
             </div>
           </div>

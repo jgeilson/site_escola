@@ -18,7 +18,7 @@ import StudentReportCard from './pages/StudentReportCard';
 import StudentAttendance from './pages/StudentAttendance';
 import TeacherDashboard from './pages/TeacherDashboard';
 import TeacherOccurrences from './pages/TeacherOccurrences';
-import TeacherAttendance from './pages/TeacherAttendance';
+import TeacherReports from './pages/TeacherReports';
 import ManagementDashboard from './pages/ManagementDashboard';
 import ManagementOccurrences from './pages/ManagementOccurrences';
 import ManagementOccurrenceReports from './pages/ManagementOccurrenceReports';
@@ -49,7 +49,7 @@ export default function App() {
         {/* Teacher Dashboard Routes */}
         <Route path="/dashboard/docente" element={<TeacherDashboard />} />
         <Route path="/dashboard/docente/ocorrencias" element={<TeacherOccurrences />} />
-        <Route path="/dashboard/docente/frequencia" element={<TeacherAttendance />} />
+        <Route path="/dashboard/docente/estatisticas" element={<TeacherReports />} />
         <Route path="/dashboard/docente/planos" element={<div className="p-10"><h1 className="text-2xl font-black">Planos de Aula</h1><p>Página em desenvolvimento.</p></div>} />
 
         {/* Management Dashboard Routes */}

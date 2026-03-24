@@ -141,6 +141,27 @@ export class GoogleSheetsService {
     }
   }
 
+  async batchGet(spreadsheetId: string, ranges: string[]) {
+    const cleanSpreadsheetId = this.cleanId(spreadsheetId);
+    if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');
+    if (!ranges || ranges.length === 0) return [];
+
+    try {
+      const auth = this.getAuth();
+      const sheets = google.sheets({ version: 'v4', auth });
+      
+      const response = await sheets.spreadsheets.values.batchGet({
+        spreadsheetId: cleanSpreadsheetId,
+        ranges,
+      });
+      
+      return response.data.valueRanges || [];
+    } catch (error: any) {
+      console.error('Error batch fetching values from Google Sheets:', error.message);
+      throw error;
+    }
+  }
+
   async getSheetInfo(spreadsheetId: string, title: string) {
     const cleanSpreadsheetId = this.cleanId(spreadsheetId);
     if (!cleanSpreadsheetId) throw new Error('Spreadsheet ID is missing');

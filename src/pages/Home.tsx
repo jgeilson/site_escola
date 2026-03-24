@@ -1,31 +1,53 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { ArrowRight, School, Rocket, Brain, Calendar, LogIn, User, Users, ShieldCheck } from 'lucide-react';
+import { ArrowRight, School, Rocket, Brain, Calendar, LogIn, User, Users, ShieldCheck, Instagram as InstagramIcon, Loader2, BookOpen, Trophy } from 'lucide-react';
+import { fetchEmbedsFromSheet, InstagramEmbed } from '../services/newsService';
 
 export default function Home() {
-  const news = [
-    {
-      title: "Feira de Tecnologia Milton Campos 2024",
-      category: "Inovação",
-      description: "Nossos alunos apresentam projetos inovadores de robótica e sustentabilidade que podem mudar a comunidade.",
-      date: "15 de Outubro, 2023",
-      image: "https://lh3.googleusercontent.com/aida-public/AB6AXuCCxvKd8g62-fWw1Oo3MTcNtyGwnRJFAYZqzvlSS7TUzzmAt5vGKCLUCee_YxE4pGVRaqteYUeniKvJZm90y-9Fa4yLrMkOM06ia_OQXo9-AOXy5QTP-h6JHns-fXY9HlpqFuR3ckwPFIhSa7-8HIL54nZKgNy2v8ocC7P4qpQfSXW0cmYv7R9_jBUAmTlNtiDOtJ4gO41fquKtZ6Fpqm8ILuqExBHvc75gMVvqygMnHR1XUfcFyaW407kmFplfQicTzO3tHZALAu0"
-    },
-    {
-      title: "Ciclo de Palestras: Saúde Mental na Escola",
-      category: "Comunidade",
-      description: "Um bate-papo fundamental entre pais, alunos e especialistas sobre bem-estar e equilíbrio emocional.",
-      date: "22 de Outubro, 2023",
-      image: "https://lh3.googleusercontent.com/aida-public/AB6AXuAa3Azr8CrEvdFBhirtVfO7IoV8PclGNdaylaN3FEBtYItObeagrbH2p7SmIh6wXNNK_Ylt3Me2wdMXOpnbYaip9EKv5cJ2HujYsISiFNTbmzZf3XgShqUYOqpu5Nnu-VMZFBLCt-LJFoYRdaSqrYX_vC9Io-dz_-3C1_ZLdBLoy8bUuP17F_bCbG3NcwpMfapryuSJmnWb8PIHA33DG5Z8GDScM9MmMK-G_FVri8_cG9ZS4DO_uVjVQN7pms2DLVEZMec2Jxw1GLY"
-    },
-    {
-      title: "Resultados do Simulado Nacional ENEM",
-      category: "Aprovação",
-      description: "A ECI Milton Campos alcança as maiores notas da região no último simulado nacional. Parabéns aos nossos alunos!",
-      date: "05 de Novembro, 2023",
-      image: "https://lh3.googleusercontent.com/aida-public/AB6AXuDTPaKfU6OT-s4DcQEkFZMmt3eIoOxrcYz7LZfvT0jOzi_ZelnQ75YPoqobOBxlZBAILeG83Epcc8c7DKJSlNw7wKyXjGUuM23vZYaNwV6cxXeT1ASjI86GxTGmW4wOaLXy1mrWma_O9E_Kec_pDNhE_2Khc0ZNxKhxFlrGXdRvUUEQDCRRzRs-SXP1Vvj-e3FfkRckh4z9DwBJVrxHdhwCcduQDzNCSKYOQPzzoD5nld9ck-CT8mHXRBDoh3UCqqVmAXMv2rsqtao"
+  const [embeds, setEmbeds] = useState<InstagramEmbed[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    fetchEmbedsFromSheet()
+      .then(data => {
+        if (data && data.length > 0) {
+          setEmbeds(data);
+        }
+      })
+      .catch(err => {
+        console.error('Failed to fetch embeds:', err);
+        if (err.message === 'VITE_GOOGLE_SHEET_ID não configurado no servidor') {
+          setError('O ID da planilha não foi configurado no servidor. Por favor, adicione VITE_GOOGLE_SHEET_ID nos Segredos.');
+        } else {
+          setError('Erro ao carregar postagens do Instagram. Verifique se a planilha está compartilhada com o e-mail da conta de serviço.');
+        }
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    // Load Instagram embed script
+    const script = document.createElement('script');
+    script.src = "//www.instagram.com/embed.js";
+    script.async = true;
+    document.body.appendChild(script);
+
+    // If script is already loaded, re-process embeds
+    if ((window as any).instgrm) {
+      (window as any).instgrm.Embeds.process();
     }
-  ];
+
+    return () => {
+      // Clean up script if needed (optional, usually fine to leave)
+      if (document.body.contains(script)) {
+        document.body.removeChild(script);
+      }
+    };
+  }, [embeds]); // Re-run when embeds change
 
   return (
     <motion.div
@@ -48,7 +70,7 @@ export default function Home() {
               transition={{ delay: 0.2 }}
               className="text-4xl md:text-6xl font-black text-white leading-tight mb-6"
             >
-              Prepare-se para o futuro com excelência.
+              Bem-vindo ao Portal da ECI Milton Campos
             </motion.h1>
             <motion.p
               initial={{ y: 20, opacity: 0 }}
@@ -56,7 +78,7 @@ export default function Home() {
               transition={{ delay: 0.3 }}
               className="text-lg md:text-xl text-white/90 mb-8 font-light"
             >
-              Educação de alta qualidade, inovação e desenvolvimento humano para o Ensino Médio. Formamos líderes conscientes e preparados.
+              Educação de Qualidade e Gestão Eficiente a serviço da nossa comunidade escolar.
             </motion.p>
             <motion.div
               initial={{ y: 20, opacity: 0 }}
@@ -92,21 +114,22 @@ export default function Home() {
             </div>
             <div>
               <span className="text-primary font-bold tracking-widest uppercase text-sm">Nossa História</span>
-              <h2 className="text-3xl md:text-4xl font-bold mt-4 mb-6 leading-tight">Compromisso com o Conhecimento e a Transformação</h2>
-              <p className="text-slate-600 text-lg mb-6 leading-relaxed">
-                Fundado com a missão de transformar vidas através do conhecimento, a ECI Milton Campos combina tradição e inovação para oferecer uma formação integral aos seus alunos.
-              </p>
+              <h2 className="text-3xl md:text-4xl font-bold mt-4 mb-6 leading-tight">Compromisso com a Transformação</h2>
               <p className="text-slate-600 text-lg mb-8 leading-relaxed">
-                Acreditamos que a educação vai além da sala de aula. Nossa metodologia foca no desenvolvimento crítico, na empatia e na preparação técnica para os maiores desafios globais e vestibulares do país.
+                Localizada no bairro do Cuiá, a ECI Milton Campos é referência em Educação Integral, promovendo o protagonismo juvenil e a construção de projetos de vida através de práticas pedagógicas inovadoras.
               </p>
-              <div className="grid grid-cols-2 gap-8">
-                <div>
-                  <div className="text-3xl font-black text-primary mb-1">25+</div>
-                  <div className="text-sm font-medium text-slate-500 uppercase tracking-wider">Anos de Tradição</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                <div className="flex items-center gap-4 p-4 bg-white rounded-xl border border-primary/10 shadow-sm">
+                  <div className="size-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                    <BookOpen size={20} />
+                  </div>
+                  <span className="font-bold text-slate-700">Educação Integral</span>
                 </div>
-                <div>
-                  <div className="text-3xl font-black text-primary mb-1">98%</div>
-                  <div className="text-sm font-medium text-slate-500 uppercase tracking-wider">Aprovação Vestibular</div>
+                <div className="flex items-center gap-4 p-4 bg-white rounded-xl border border-primary/10 shadow-sm">
+                  <div className="size-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                    <Trophy size={20} />
+                  </div>
+                  <span className="font-bold text-slate-700">Protagonismo Juvenil</span>
                 </div>
               </div>
             </div>
@@ -119,34 +142,34 @@ export default function Home() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-16">
             <h2 className="text-3xl md:text-4xl font-bold mb-4">Destaques do Ensino Médio</h2>
-            <p className="text-slate-600">Os pilares que sustentam nossa excelência pedagógica e preparam nossos alunos para um futuro brilhante.</p>
+            <p className="text-slate-600">Os pilares que orientam nossa prática pedagógica e o desenvolvimento integral de nossos estudantes.</p>
           </div>
           <div className="grid md:grid-cols-3 gap-8">
             <div className="bg-white p-8 rounded-2xl border border-primary/10 shadow-sm hover:shadow-xl transition-all duration-300">
               <div className="w-14 h-14 bg-primary/10 rounded-xl flex items-center justify-center mb-6">
                 <School className="text-primary" size={32} />
               </div>
-              <h3 className="text-xl font-bold mb-4">Excelência Acadêmica</h3>
+              <h3 className="text-xl font-bold mb-4">Formação Integral</h3>
               <p className="text-slate-600 leading-relaxed">
-                Corpo docente altamente qualificado e material didático de ponta, focado nos principais vestibulares e no ENEM.
+                Desenvolvimento acadêmico e humano, preparando o estudante para o ENEM e para os desafios da vida cidadã.
               </p>
             </div>
             <div className="bg-white p-8 rounded-2xl border border-primary/10 shadow-sm hover:shadow-xl transition-all duration-300">
               <div className="w-14 h-14 bg-primary/10 rounded-xl flex items-center justify-center mb-6">
                 <Rocket className="text-primary" size={32} />
               </div>
-              <h3 className="text-xl font-bold mb-4">Tecnologia e Inovação</h3>
+              <h3 className="text-xl font-bold mb-4">Inovação Pedagógica</h3>
               <p className="text-slate-600 leading-relaxed">
-                Laboratórios modernos, aulas de robótica e uso de plataformas digitais para potencializar o aprendizado dinâmico.
+                Uso de ferramentas digitais e metodologias que estimulam a curiosidade e o aprendizado prático no dia a dia.
               </p>
             </div>
             <div className="bg-white p-8 rounded-2xl border border-primary/10 shadow-sm hover:shadow-xl transition-all duration-300">
               <div className="w-14 h-14 bg-primary/10 rounded-xl flex items-center justify-center mb-6">
                 <Brain className="text-primary" size={32} />
               </div>
-              <h3 className="text-xl font-bold mb-4">Apoio Socioemocional</h3>
+              <h3 className="text-xl font-bold mb-4">Projeto de Vida</h3>
               <p className="text-slate-600 leading-relaxed">
-                Acompanhamento psicológico e projetos que desenvolvem inteligência emocional, resiliência e habilidades de liderança.
+                Acompanhamento focado no protagonismo juvenil, ajudando o aluno a planejar seu futuro e desenvolver competências socioemocionais.
               </p>
             </div>
           </div>
@@ -174,7 +197,8 @@ export default function Home() {
                 icon: User,
                 path: "/estudante",
                 color: "from-blue-600 to-primary",
-                shadow: "shadow-blue-500/20"
+                shadow: "shadow-blue-500/20",
+                status: "Em Breve"
               },
               {
                 title: "Portal do Docente",
@@ -182,7 +206,8 @@ export default function Home() {
                 icon: Users,
                 path: "/docente",
                 color: "from-emerald-600 to-teal-500",
-                shadow: "shadow-emerald-500/20"
+                shadow: "shadow-emerald-500/20",
+                status: "Em Breve"
               },
               {
                 title: "Gestão Escolar",
@@ -190,68 +215,93 @@ export default function Home() {
                 icon: ShieldCheck,
                 path: "/gestao",
                 color: "from-slate-700 to-slate-800",
-                shadow: "shadow-slate-500/20"
+                shadow: "shadow-slate-500/20",
+                active: true
               }
             ].map((portal, idx) => (
               <motion.div
                 key={idx}
-                whileHover={{ y: -10 }}
-                className={`bg-white/5 backdrop-blur-md border border-white/10 p-10 rounded-3xl flex flex-col items-center text-center group transition-all hover:bg-white/10 ${portal.shadow}`}
+                whileHover={portal.active ? { y: -10 } : {}}
+                className={`bg-white/5 backdrop-blur-md border border-white/10 p-10 rounded-3xl flex flex-col items-center text-center group transition-all ${portal.active ? `hover:bg-white/10 ${portal.shadow}` : 'opacity-60 grayscale'}`}
               >
-                <div className={`size-20 rounded-2xl bg-gradient-to-br ${portal.color} flex items-center justify-center text-white mb-8 shadow-2xl group-hover:scale-110 transition-transform`}>
-                  <portal.icon size={40} />
+                <div className="relative mb-8">
+                  <div className={`size-20 rounded-2xl bg-gradient-to-br ${portal.color} flex items-center justify-center text-white shadow-2xl ${portal.active ? 'group-hover:scale-110' : ''} transition-transform`}>
+                    <portal.icon size={40} />
+                  </div>
+                  {portal.status && (
+                    <div className={`absolute -top-3 -right-3 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${portal.active ? 'bg-primary text-white' : 'bg-slate-700 text-slate-300'}`}>
+                      {portal.status}
+                    </div>
+                  )}
                 </div>
                 <h3 className="text-2xl font-bold text-white mb-4">{portal.title}</h3>
                 <p className="text-slate-400 mb-8 leading-relaxed">{portal.desc}</p>
-                <Link
-                  to={portal.path}
-                  className="mt-auto flex items-center gap-2 text-white font-bold hover:text-primary transition-colors"
-                >
-                  Acessar Agora
-                  <ArrowRight size={20} />
-                </Link>
+                {portal.active ? (
+                  <Link
+                    to={portal.path}
+                    className="mt-auto flex items-center gap-2 text-white font-bold hover:text-primary transition-colors"
+                  >
+                    Acessar Agora
+                    <ArrowRight size={20} />
+                  </Link>
+                ) : (
+                  <span className="mt-auto flex items-center gap-2 text-slate-500 font-bold cursor-not-allowed">
+                    Acesso Restrito
+                  </span>
+                )}
               </motion.div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* News Section */}
-      <section className="py-24">
+      {/* News Section (Instagram Feed) */}
+      <section className="py-24 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-end justify-between mb-12">
-            <div className="max-w-xl">
-              <h2 className="text-3xl font-bold mb-4">Fique por dentro</h2>
-              <p className="text-slate-600">Notícias, eventos e as últimas conquistas da nossa comunidade escolar.</p>
+          <div className="flex flex-col md:flex-row items-center justify-between mb-12 gap-6">
+            <div className="max-w-xl text-center md:text-left">
+              <h2 className="text-3xl md:text-4xl font-bold mb-4">Notícias e Eventos</h2>
+              <p className="text-slate-600">Acompanhe as últimas atividades e conquistas da nossa comunidade escolar diretamente do Instagram.</p>
             </div>
-            <a href="#" className="text-primary font-bold flex items-center gap-2 hover:gap-3 transition-all">
-              Ver todas as notícias
-              <ArrowRight size={20} />
-            </a>
+            <div className="flex flex-wrap gap-4">
+              <a 
+                href="https://www.instagram.com/eci.miltoncampos/" 
+                target="_blank" 
+                rel="noopener noreferrer"
+                className="bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] text-white px-6 py-3 rounded-xl font-bold flex items-center gap-2 hover:scale-105 transition-transform shadow-lg"
+              >
+                <InstagramIcon size={20} />
+                Seguir no Instagram
+              </a>
+            </div>
           </div>
-          <div className="grid md:grid-cols-3 gap-8">
-            {news.map((item, index) => (
-              <div key={index} className="group cursor-pointer">
-                <div className="relative overflow-hidden rounded-xl mb-4 aspect-[4/3]">
-                  <img
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
-                    src={item.image}
-                    alt={item.title}
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="absolute top-4 left-4 bg-primary text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
-                    {item.category}
-                  </div>
-                </div>
-                <h4 className="text-lg font-bold group-hover:text-primary transition-colors mb-2">{item.title}</h4>
-                <p className="text-slate-500 text-sm line-clamp-2">{item.description}</p>
-                <div className="mt-4 flex items-center text-xs text-slate-400 font-medium">
-                  <Calendar size={14} className="mr-1" />
-                  {item.date}
-                </div>
-              </div>
-            ))}
-          </div>
+
+          {/* Instagram Embeds from Google Sheet */}
+          {loading ? (
+            <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+              <Loader2 className="animate-spin mb-4" size={40} />
+              <p className="font-medium">Carregando novidades...</p>
+            </div>
+          ) : error ? (
+            <div className="text-center py-20 px-4 bg-red-50 rounded-3xl border border-red-100">
+              <p className="text-red-600 font-medium mb-2">⚠️ {error}</p>
+              <p className="text-red-400 text-sm">Certifique-se de que a planilha está "Publicada na Web" como CSV.</p>
+            </div>
+          ) : embeds.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 justify-items-center">
+              {embeds.map((embed) => (
+                <div 
+                  key={embed.id}
+                  className="w-full max-w-[320px] overflow-hidden rounded-xl shadow-sm border border-slate-100 bg-white"
+                  dangerouslySetInnerHTML={{ __html: embed.html }}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-20 text-slate-400">
+              <p className="font-medium">Nenhuma postagem encontrada. Configure o ID da planilha para exibir as novidades.</p>
+            </div>
+          )}
         </div>
       </section>
     </motion.div>
