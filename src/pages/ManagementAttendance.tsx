@@ -288,7 +288,7 @@ export default function ManagementAttendance() {
                         {filteredAttendance.map((student, idx) => {
                           const originalIdx = attendance.findIndex(a => a.name === student.name);
                           return (
-                            <tr key={student.name} className="hover:bg-slate-50/50 transition-colors">
+                            <tr key={`${student.name}-${idx}`} className="hover:bg-slate-50/50 transition-colors">
                               <td className="px-6 py-4 font-bold text-slate-900">{student.name}</td>
                               <td className="px-6 py-4 text-center">
                                 <button 

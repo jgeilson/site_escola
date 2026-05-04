@@ -19,11 +19,14 @@ import StudentAttendance from './pages/StudentAttendance';
 import TeacherDashboard from './pages/TeacherDashboard';
 import TeacherOccurrences from './pages/TeacherOccurrences';
 import TeacherReports from './pages/TeacherReports';
+import TeacherReportCards from './pages/TeacherReportCards';
 import ManagementDashboard from './pages/ManagementDashboard';
 import ManagementOccurrences from './pages/ManagementOccurrences';
 import ManagementOccurrenceReports from './pages/ManagementOccurrenceReports';
 import ManagementAttendance from './pages/ManagementAttendance';
 import ManagementReports from './pages/ManagementReports';
+import ManagementReportCards from './pages/ManagementReportCards';
+import ManagementClassCouncil from './pages/ManagementClassCouncil';
 
 export default function App() {
   return (
@@ -49,6 +52,7 @@ export default function App() {
         {/* Teacher Dashboard Routes */}
         <Route path="/dashboard/docente" element={<TeacherDashboard />} />
         <Route path="/dashboard/docente/ocorrencias" element={<TeacherOccurrences />} />
+        <Route path="/dashboard/docente/boletins" element={<TeacherReportCards />} />
         <Route path="/dashboard/docente/estatisticas" element={<TeacherReports />} />
         <Route path="/dashboard/docente/planos" element={<div className="p-10"><h1 className="text-2xl font-black">Planos de Aula</h1><p>Página em desenvolvimento.</p></div>} />
 
@@ -56,8 +60,10 @@ export default function App() {
         <Route path="/dashboard/gestao" element={<ManagementDashboard />} />
         <Route path="/dashboard/gestao/ocorrencias" element={<ManagementOccurrences />} />
         <Route path="/dashboard/gestao/frequencia" element={<ManagementAttendance />} />
+        <Route path="/dashboard/gestao/boletins" element={<ManagementReportCards />} />
         <Route path="/dashboard/gestao/relatorio-ocorrencias" element={<ManagementOccurrenceReports />} />
         <Route path="/dashboard/gestao/relatorios" element={<ManagementReports />} />
+        <Route path="/dashboard/gestao/conselho" element={<ManagementClassCouncil />} />
       </Routes>
     </Router>
   );

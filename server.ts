@@ -957,57 +957,94 @@ app.get('/api/management/performance', async (req, res) => {
 
 app.get('/api/student/grades/:username', async (req, res) => {
   const { username } = req.params;
+  console.log(`[GRADES] Fetching grades for: "${username}"`);
   try {
     const sheetId = process.env.GOOGLE_SHEET_ID_GRADES;
     if (!sheetId) throw new Error('Grades Sheet ID not configured');
 
     const sheets = await googleSheetsService.getSheets(sheetId);
-    const classTabs = sheets.filter(s => s !== 'dados' && s !== 'Grades' && s !== 'Students' && s !== 'Occurrences');
+    const classTabs = sheets.filter(s => s !== 'dados' && s !== 'Students' && s !== 'Occurrences');
 
     let userGrades: any[] = [];
 
     // Use batchGet to fetch all class data in one call
-    const ranges = classTabs.map(tab => `${tab}!A2:F`);
+    // Increased range to A2:H to cover more potential columns
+    const ranges = classTabs.map(tab => `${tab}!A2:H`);
     const valueRanges = await googleSheetsService.batchGet(sheetId, ranges);
+
+    const normalize = (s: string) => (s || '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const targetUser = normalize(username);
 
     for (const valueRange of valueRanges) {
       const rows = valueRange.values;
       if (!rows || rows.length === 0) continue;
 
-      let foundStudent = false;
+      let foundStudentInTab = false;
       let studentGrades: any[] = [];
 
       for (const row of rows) {
-        const studentInRow = (row[0] || '').toString().trim();
-        if (studentInRow) {
-          if (foundStudent) break; // Already finished this student
-          if (studentInRow.toLowerCase() === username.toLowerCase()) {
-            foundStudent = true;
+        const colA = (row[0] || '').toString().trim();
+        const colB = (row[1] || '').toString().trim();
+        
+        const normalizedColA = normalize(colA);
+        // Fuzzy match: names in sheet might be truncated (e.g., "ALEXIA PATRICIA CAMILO DOS SA")
+        const isMatch = colA && (
+          normalizedColA === targetUser || 
+          (normalizedColA.length > 5 && (targetUser.includes(normalizedColA) || normalizedColA.includes(targetUser)))
+        );
+
+        if (colA) {
+          if (foundStudentInTab && !isMatch) {
+            // Found a DIFFERENT student name in Column A, stop here
+            break;
+          }
+          if (isMatch) {
+            console.log(`[GRADES] Match found for "${username}" in row: "${colA}"`);
+            foundStudentInTab = true;
           }
         }
 
-        if (foundStudent) {
-          const b1 = parseFloat((row[2] || '0').toString().replace(',', '.'));
-          const b2 = parseFloat((row[3] || '0').toString().replace(',', '.'));
-          const b3 = parseFloat((row[4] || '0').toString().replace(',', '.'));
-          const b4 = parseFloat((row[5] || '0').toString().replace(',', '.'));
+        if (foundStudentInTab) {
+          // Based on screenshot structure:
+          // Col A: Student, Col B: Discipline, Col C: 1 Bim, Col D: 2 Bim, Col E: 3 Bim, Col F: 4 Bim
+          const subject = colB;
+          const b1Raw = row[2];
+          const b2Raw = row[3];
+          const b3Raw = row[4];
+          const b4Raw = row[5];
           
-          // Calculate average of non-zero bimesters
-          const grades = [b1, b2, b3, b4].filter(g => g > 0);
-          const final = grades.length > 0 ? (grades.reduce((a, b) => a + b, 0) / grades.length).toFixed(1) : '0.0';
+          // Skip header rows if accidentally caught
+          if (subject && subject !== 'DISCIPLINAS' && subject !== 'DISCIPLINA') {
+            const b1 = parseFloat((b1Raw || '0').toString().replace(',', '.'));
+            const b2 = parseFloat((b2Raw || '0').toString().replace(',', '.'));
+            const b3 = parseFloat((b3Raw || '0').toString().replace(',', '.'));
+            const b4 = parseFloat((b4Raw || '0').toString().replace(',', '.'));
+            
+            const gradeValues = [b1, b2, b3, b4].filter(g => !isNaN(g) && g > 0);
+            const average = gradeValues.length > 0 ? (gradeValues.reduce((a, b) => a + b, 0) / gradeValues.length).toFixed(1) : '0.0';
+            
+            // Simple status logic: if all 4 bimesters have grades, determine status
+            const allGraded = [b1, b2, b3, b4].every(g => !isNaN(g) && g > 0);
+            let status = 'CURSANDO';
+            if (allGraded) {
+              status = parseFloat(average) >= 6.0 ? 'APROVADO' : 'REPROVADO';
+            }
 
-          studentGrades.push({
-            subject: row[1],
-            b1: row[2] || '-',
-            b2: row[3] || '-',
-            b3: row[4] || '-',
-            b4: row[5] || '-',
-            final: final
-          });
+            studentGrades.push({
+              subject: subject,
+              b1: b1Raw || '-',
+              b2: b2Raw || '-',
+              b3: b3Raw || '-',
+              b4: b4Raw || '-',
+              average: average,
+              finalAverage: average,
+              status: status
+            });
+          }
         }
       }
 
-      if (foundStudent) {
+      if (foundStudentInTab && studentGrades.length > 0) {
         userGrades = studentGrades;
         break;
       }
@@ -1017,6 +1054,73 @@ app.get('/api/student/grades/:username', async (req, res) => {
   } catch (error) {
     console.error('Fetch grades error:', error);
     res.status(500).json({ error: 'Erro ao buscar notas' });
+  }
+});
+
+app.get('/api/management/class/grades/:className', async (req, res) => {
+  const { className } = req.params;
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_GRADES;
+    if (!sheetId) throw new Error('Grades Sheet ID not configured');
+
+    const rows = await googleSheetsService.getAllValues(sheetId, `${className}!A2:F`);
+    if (!rows || rows.length === 0) return res.json([]);
+
+    const students: any[] = [];
+    let currentStudent: any = null;
+
+    for (const row of rows) {
+      const studentName = (row[0] || '').toString().trim();
+      const subject = (row[1] || '').toString().trim();
+      
+      if (subject === 'DISCIPLINAS' || subject === 'DISCIPLINA' || (!studentName && !subject)) continue;
+
+      if (studentName) {
+        currentStudent = {
+          name: studentName,
+          grades: []
+        };
+        students.push(currentStudent);
+      }
+
+      if (currentStudent && subject) {
+        const parseRawValue = (val: any) => {
+          if (val === undefined || val === null) return null;
+          const str = val.toString().trim();
+          return str === '' ? null : str;
+        };
+
+        const b1Raw = parseRawValue(row[2]);
+        const b2Raw = parseRawValue(row[3]);
+        const b3Raw = parseRawValue(row[4]);
+        const b4Raw = parseRawValue(row[5]);
+        
+        const parseGrade = (val: any) => {
+          if (val === null) return NaN;
+          const parsed = parseFloat(val.toString().replace(',', '.'));
+          return isNaN(parsed) ? NaN : parsed;
+        };
+
+        const gradesArr = [b1Raw, b2Raw, b3Raw, b4Raw].map(parseGrade);
+        const validGrades = gradesArr.filter(g => !isNaN(g));
+        const averageValue = validGrades.length > 0 ? (validGrades.reduce((a, b) => a + b, 0) / validGrades.length) : -1;
+        const averageStr = validGrades.length > 0 ? averageValue.toFixed(1) : '-1';
+        
+        currentStudent.grades.push({
+          subject,
+          b1: b1Raw === null ? '-' : b1Raw,
+          b2: b2Raw === null ? '-' : b2Raw,
+          b3: b3Raw === null ? '-' : b3Raw,
+          b4: b4Raw === null ? '-' : b4Raw,
+          average: parseFloat(averageStr)
+        });
+      }
+    }
+
+    res.json(students);
+  } catch (error: any) {
+    console.error('Fetch class grades error:', error);
+    res.status(500).json({ error: error.message });
   }
 });
 

@@ -300,7 +300,7 @@ export default function OccurrencesList({
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm disabled:opacity-50"
                   >
                     <option value="">{newOccurrence.class ? 'Selecione o aluno' : 'Selecione a turma primeiro'}</option>
-                    {students.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+                    {students.map((s, idx) => <option key={`${s.id}-${idx}`} value={s.name}>{s.name}</option>)}
                   </select>
                 </div>
               </div>
