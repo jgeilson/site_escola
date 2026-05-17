@@ -56,9 +56,10 @@ export default function DashboardLayout({
 
   const teacherMenu = [
     { name: 'Painel Geral', path: '/dashboard/docente', icon: LayoutDashboard },
+    { name: 'Conselho de Classe', path: '/dashboard/docente/conselho', icon: School },
     { name: 'Boletins Escolares', path: '/dashboard/docente/boletins', icon: FileText },
-    { name: 'Estatísticas', path: '/dashboard/docente/estatisticas', icon: FileText },
-    { name: 'Planos de Aula', path: '/dashboard/docente/planos', icon: Calendar },
+    { name: 'Diário de Freq.', path: '/dashboard/docente/frequencia', icon: Calendar },
+    { name: 'Est. de Frequência', path: '/dashboard/docente/estatisticas', icon: FileText },
     { name: 'Ocorrências', path: '/dashboard/docente/ocorrencias', icon: AlertTriangle },
   ];
 

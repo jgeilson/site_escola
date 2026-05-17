@@ -13,7 +13,7 @@ import {
   FileText
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import jsPDF from 'jspdf';
+import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { 
   BarChart, 
@@ -176,7 +176,7 @@ export default function TeacherReports() {
                     onClick={() => handleClassSelect(cls)}
                     className={`w-full flex items-center justify-between p-3 rounded-2xl text-left transition-all ${
                       selectedClass === cls 
-                        ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-200' 
+                        ? 'bg-slate-900 text-white shadow-lg shadow-slate-200' 
                         : 'hover:bg-slate-50 text-slate-600'
                     }`}
                   >
@@ -199,6 +199,7 @@ export default function TeacherReports() {
               <motion.div 
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -20 }}
                 className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-3xl p-12 flex flex-col items-center justify-center text-center"
               >
                 <div className="size-16 rounded-full bg-white flex items-center justify-center text-slate-300 mb-4 shadow-sm">
@@ -259,7 +260,7 @@ export default function TeacherReports() {
                     </div>
                     <p className="text-slate-500 text-sm font-medium">Alunos em Alerta</p>
                     <h3 className="text-2xl font-black text-slate-900">
-                      {stats.individuals.filter(i => i.alert).length}
+                      {stats.individuals.filter((i: IndividualStat) => i.alert).length}
                     </h3>
                   </div>
                 </div>
@@ -274,16 +275,16 @@ export default function TeacherReports() {
                         <BarChart data={chartData}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                           <XAxis 
-                          dataKey="name" 
-                          tickFormatter={(val) => val.split(' ')[0]}
-                          axisLine={false} 
-                          tickLine={false} 
-                          interval={0}
-                          angle={-45}
-                          textAnchor="end"
-                          height={70}
-                          tick={{ fontSize: 9, fontWeight: 700, fill: '#64748b' }} 
-                        />
+                            dataKey="name" 
+                            tickFormatter={(val) => val.split(' ')[0]}
+                            axisLine={false} 
+                            tickLine={false} 
+                            interval={0}
+                            angle={-45}
+                            textAnchor="end"
+                            height={70}
+                            tick={{ fontSize: 9, fontWeight: 700, fill: '#64748b' }} 
+                          />
                           <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }} />
                           <Tooltip 
                             cursor={{ fill: '#f8fafc' }}
@@ -370,7 +371,7 @@ export default function TeacherReports() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-50">
-                          {filteredIndividuals.map((item, idx) => (
+                          {filteredIndividuals.map((item: IndividualStat, idx: number) => (
                             <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
                               <td className="px-6 py-4 font-bold text-slate-900">{item.name}</td>
                               <td className="px-6 py-4 text-center font-black text-emerald-600">{item.p}</td>

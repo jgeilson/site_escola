@@ -598,23 +598,26 @@ export default function ManagementClassCouncil() {
                     </AnimatePresence>
   
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-2 border border-slate-100 rounded-2xl shadow-sm relative z-20">
-                      <div className="flex items-center overflow-x-auto no-scrollbar">
-                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-2 mr-4 shrink-0">BIMESTRE:</span>
-                        <div className="flex items-center gap-1">
-                          {(['all', '1', '2', '3', '4'] as const).map((bim) => (
-                            <button
-                              key={bim}
-                              onClick={() => setSelectedBimester(bim)}
-                              className={`px-4 py-2 rounded-xl text-xs font-black transition-all shrink-0 ${
-                                selectedBimester === bim
-                                  ? 'bg-slate-800 text-white shadow-md'
-                                  : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
-                              }`}
-                            >
-                              {bim === 'all' ? 'Média Atual' : `${bim}º BIM`}
-                            </button>
-                          ))}
+                      <div className="flex items-center gap-6 overflow-x-auto no-scrollbar">
+                        <div className="flex items-center">
+                          <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-2 mr-4 shrink-0">BIMESTRE:</span>
+                          <div className="flex items-center gap-1">
+                            {(['all', '1', '2', '3', '4'] as const).map((bim) => (
+                              <button
+                                key={bim}
+                                onClick={() => setSelectedBimester(bim)}
+                                className={`px-4 py-2 rounded-xl text-xs font-black transition-all shrink-0 ${
+                                  selectedBimester === bim
+                                    ? 'bg-slate-800 text-white shadow-md'
+                                    : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+                                }`}
+                              >
+                                {bim === 'all' ? 'Média Atual' : `${bim}º BIM`}
+                              </button>
+                            ))}
+                          </div>
                         </div>
+
                       </div>
                       
                       {(filterStatus !== 'all' || filterSubject || searchTerm) && (
@@ -679,7 +682,10 @@ export default function ManagementClassCouncil() {
                           <th className="px-6 py-5">Aluno</th>
                           <th className="px-6 py-5">Situação</th>
                           <th className="px-6 py-5">
-                            {selectedBimester === 'all' ? 'Disciplinas Críticas (Média < 6.0)' : `Disciplinas Críticas (${selectedBimester}º BIM < 6.0)`}
+                            {filterStatus === 'all' 
+                              ? (selectedBimester === 'all' ? 'Todas as Disciplinas (Média)' : `Todas as Disciplinas (${selectedBimester}º BIM)`)
+                              : (selectedBimester === 'all' ? 'Disciplinas Críticas (Média < 6.0)' : `Disciplinas Críticas (${selectedBimester}º BIM < 6.0)`)
+                            }
                           </th>
                         </tr>
                       </thead>
@@ -728,33 +734,42 @@ export default function ManagementClassCouncil() {
                                 <div className="flex flex-wrap gap-2">
                                   {student.grades.filter(g => {
                                     if (selectedBimester === 'all') {
-                                      return g.average >= 0 && g.average < 6;
+                                      return filterStatus === 'all' ? g.average >= 0 : (g.average >= 0 && g.average < 6);
                                     } else {
                                       const bKey = `b${selectedBimester}` as keyof SubjectGrade;
                                       const raw = g[bKey];
                                       if (raw === '-' || raw === null || raw === undefined) return false;
                                       const val = parseFloat(raw.toString().replace(',', '.'));
-                                      return !isNaN(val) && val < 6;
+                                      return filterStatus === 'all' ? !isNaN(val) : (!isNaN(val) && val < 6);
                                     }
                                   }).map((g, i) => {
                                     const displayedGrade = selectedBimester === 'all' 
                                       ? g.average.toFixed(1) 
                                       : (g[`b${selectedBimester}` as keyof SubjectGrade] || '0').toString().replace('.', ',');
                                     
+                                    const valStr = displayedGrade.replace(',', '.');
+                                    const val = parseFloat(valStr);
+                                    const isCritical = val < 6;
+
+                                    const pillBg = isCritical ? 'bg-red-50/50 hover:bg-red-50' : 'bg-slate-50/50 hover:bg-slate-50';
+                                    const pillText = isCritical ? 'text-red-600' : 'text-slate-600';
+                                    const pillBorder = isCritical ? 'border-red-100 group-hover:border-red-200' : 'border-slate-200 group-hover:border-slate-300';
+                                    const badgeBg = isCritical ? 'bg-red-500' : 'bg-slate-500';
+
                                     return (
                                       <motion.span 
                                         whileHover={{ scale: 1.05 }}
                                         key={i} 
-                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-red-50/50 text-red-600 rounded-lg text-[10px] font-black border border-red-100 shadow-sm transition-colors hover:bg-red-50 group-hover:border-red-200 cursor-default"
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 ${pillBg} ${pillText} rounded-lg text-[10px] font-black border ${pillBorder} shadow-sm transition-colors cursor-default`}
                                       >
                                         {g.subject}
-                                        <span className="bg-red-500 text-white px-1.5 py-0.5 rounded-md text-[9px]">
+                                        <span className={`${badgeBg} text-white px-1.5 py-0.5 rounded-md text-[9px]`}>
                                           {displayedGrade}
                                         </span>
                                       </motion.span>
                                     );
                                   })}
-                                  {student.criticalCount === 0 && (
+                                  {student.criticalCount === 0 && filterStatus !== 'all' && (
                                     <div className="flex items-center gap-2 text-emerald-500">
                                       <div className="size-1.5 rounded-full bg-emerald-500" />
                                       <span className="text-[10px] font-black uppercase tracking-wider italic">Desempenho Pleno</span>

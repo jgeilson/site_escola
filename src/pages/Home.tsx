@@ -207,11 +207,11 @@ export default function Home() {
                 path: "/docente",
                 color: "from-emerald-600 to-teal-500",
                 shadow: "shadow-emerald-500/20",
-                status: "Em Breve"
+                active: true
               },
               {
                 title: "Gestão Escolar",
-                desc: "Relatórios, matrículas e controle administrativo.",
+                desc: "Controle administrativo e relatórios.",
                 icon: ShieldCheck,
                 path: "/gestao",
                 color: "from-slate-700 to-slate-800",

@@ -6,7 +6,6 @@ import {
   CheckCircle2, 
   XCircle, 
   AlertCircle,
-  Save,
   Loader2,
   ChevronRight,
   Search
@@ -15,7 +14,7 @@ import { motion, AnimatePresence } from 'motion/react';
 
 interface StudentAttendance {
   name: string;
-  status: 'P' | 'F' | 'J';
+  status: 'P' | 'F' | 'J' | '-';
 }
 
 export default function TeacherAttendance() {
@@ -25,11 +24,8 @@ export default function TeacherAttendance() {
   const [attendance, setAttendance] = useState<StudentAttendance[]>([]);
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [message, setMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null);
-  const [saved, setSaved] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
+  const [message, setMessage] = useState<{ type: 'success' | 'error' | 'info', text: string } | null>(null);
 
   useEffect(() => {
     fetchClasses();
@@ -40,6 +36,12 @@ export default function TeacherAttendance() {
       fetchStudents(selectedClass);
     }
   }, [selectedClass]);
+
+  useEffect(() => {
+    if (selectedClass && date && students.length > 0) {
+      loadAttendance();
+    }
+  }, [date, students]);
 
   const fetchClasses = async () => {
     setLoading(true);
@@ -58,15 +60,14 @@ export default function TeacherAttendance() {
 
   const fetchStudents = async (className: string) => {
     setLoading(true);
-    setSaved(false);
-    setIsEditing(false);
     setMessage(null);
     try {
       const res = await fetch(`/api/management/attendance/students/${className}`);
       const data = await res.json();
       if (Array.isArray(data)) {
         setStudents(data);
-        setAttendance(data.map(name => ({ name, status: 'P' })));
+        // Initially set everyone to - (or whatever) until loadAttendance fires
+        setAttendance(data.map((name: string) => ({ name, status: '-' })));
       }
     } catch (err) {
       console.error('Error fetching students:', err);
@@ -78,8 +79,7 @@ export default function TeacherAttendance() {
   const loadAttendance = async () => {
     if (!selectedClass || !date) return;
     setLoading(true);
-    setSaved(false);
-    setIsEditing(false);
+    setMessage(null);
     try {
       const loadRes = await fetch(`/api/management/attendance/load/${selectedClass}/${date}`);
       const loadData = await loadRes.json();
@@ -87,12 +87,12 @@ export default function TeacherAttendance() {
       if (loadData.found && Array.isArray(loadData.attendance)) {
         setAttendance(students.map((name, idx) => ({
           name,
-          status: (loadData.attendance[idx] || 'P') as 'P' | 'F' | 'J'
+          status: (loadData.attendance[idx] || '-') as 'P' | 'F' | 'J' | '-'
         })));
-        setIsEditing(true);
-        setMessage({ type: 'success', text: 'Presença carregada para edição.' });
       } else {
-        setMessage({ type: 'error', text: 'Nenhuma presença encontrada para esta data.' });
+        setMessage({ type: 'info', text: 'Nenhuma presença registrada para esta data.' });
+        // Reset to default visually
+        setAttendance(students.map(name => ({ name, status: '-' })));
       }
     } catch (err) {
       console.error('Error loading attendance:', err);
@@ -104,45 +104,7 @@ export default function TeacherAttendance() {
 
   const handleClassSelect = (className: string) => {
     setSelectedClass(className);
-    setSaved(false);
     setMessage(null);
-  };
-
-  const handleStatusChange = (index: number, status: 'P' | 'F' | 'J') => {
-    const newAttendance = [...attendance];
-    newAttendance[index].status = status;
-    setAttendance(newAttendance);
-  };
-
-  const handleSave = async () => {
-    if (!selectedClass) return;
-    setSaving(true);
-    setMessage(null);
-    try {
-      const user = JSON.parse(sessionStorage.getItem('user') || '{}');
-      const res = await fetch('/api/management/attendance/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          className: selectedClass,
-          statusArray: attendance,
-          date,
-          responsible: user.name || 'Docente',
-          allowUpdate: isEditing
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setMessage({ type: 'success', text: isEditing ? 'Chamada atualizada com sucesso!' : 'Chamada salva com sucesso na planilha!' });
-        setSaved(true);
-      } else {
-        throw new Error(data.error || 'Erro ao salvar');
-      }
-    } catch (err: any) {
-      setMessage({ type: 'error', text: err.message });
-    } finally {
-      setSaving(false);
-    }
   };
 
   const filteredAttendance = attendance.filter(a => 
@@ -153,8 +115,8 @@ export default function TeacherAttendance() {
     <DashboardLayout role="docente">
       <div className="mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-black text-slate-900">Diário de Classe</h1>
-          <p className="text-slate-500">Realize a chamada diária e sincronize com o Google Sheets</p>
+          <h1 className="text-3xl font-black text-slate-900">Diário de Frequência</h1>
+          <p className="text-slate-500">Acompanhe a chamada diária registrada pela gestão</p>
         </div>
         
         <div className="flex items-center gap-3">
@@ -163,24 +125,10 @@ export default function TeacherAttendance() {
             <input 
               type="date" 
               value={date}
-              onChange={(e) => {
-                setDate(e.target.value);
-                setSaved(false);
-                setIsEditing(false);
-                setMessage(null);
-              }}
-              className="pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
+              onChange={(e) => setDate(e.target.value)}
+              className="pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-emerald-200 focus:border-emerald-500 outline-none transition-all"
             />
           </div>
-          {selectedClass && (
-            <button
-              onClick={loadAttendance}
-              disabled={loading}
-              className="flex items-center gap-2 px-4 py-2 bg-amber-100 text-amber-800 rounded-xl text-sm font-bold hover:bg-amber-200 transition-all disabled:opacity-50"
-            >
-              Editar Existente
-            </button>
-          )}
         </div>
       </div>
 
@@ -188,11 +136,11 @@ export default function TeacherAttendance() {
         {/* Sidebar: Classes */}
         <div className="lg:col-span-1 space-y-4">
           <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm">
-            <h2 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 px-2">Minhas Turmas</h2>
+            <h2 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 px-2">Turmas</h2>
             <div className="space-y-1">
               {loading && classes.length === 0 ? (
                 <div className="flex items-center justify-center py-8">
-                  <Loader2 className="animate-spin text-primary" size={24} />
+                  <Loader2 className="animate-spin text-emerald-600" size={24} />
                 </div>
               ) : (
                 classes.map((cls) => (
@@ -231,7 +179,7 @@ export default function TeacherAttendance() {
                   <Users size={32} />
                 </div>
                 <h3 className="text-lg font-bold text-slate-900">Selecione uma turma</h3>
-                <p className="text-slate-500 max-w-xs">Escolha uma turma na lateral para iniciar a chamada do dia.</p>
+                <p className="text-slate-500 max-w-xs">Escolha uma turma na lateral para visualizar a chamada do dia.</p>
               </motion.div>
             ) : (
               <motion.div
@@ -253,23 +201,31 @@ export default function TeacherAttendance() {
                     />
                   </div>
 
-                  <div className="flex items-center gap-4 text-sm font-bold">
-                    <div className="hidden sm:flex gap-2 mr-2">
-                      <button 
-                        onClick={() => setAttendance(attendance.map(a => ({ ...a, status: 'F' })))}
-                        className="text-[10px] uppercase tracking-wider bg-red-100 text-red-700 px-3 py-1.5 rounded-lg hover:bg-red-200 transition-colors"
-                      >
-                        Todos Faltas
-                      </button>
+                  {!message && (
+                    <div className="flex items-center gap-4 text-sm font-bold">
+                      <span className="text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full whitespace-nowrap">
+                        {attendance.filter(a => a.status === 'P').length} Presenças
+                      </span>
+                      <span className="text-red-500 bg-red-50 px-3 py-1 rounded-full whitespace-nowrap">
+                        {attendance.filter(a => a.status === 'F').length} Faltas
+                      </span>
                     </div>
-                    <span className="text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full whitespace-nowrap">
-                      {attendance.filter(a => a.status === 'P').length} P
-                    </span>
-                    <span className="text-red-500 bg-red-50 px-3 py-1 rounded-full whitespace-nowrap">
-                      {attendance.filter(a => a.status === 'F').length} F
-                    </span>
-                  </div>
+                  )}
                 </div>
+
+                {message && message.type === 'info' && (
+                  <div className="bg-amber-50 text-amber-700 p-4 rounded-xl border border-amber-100 flex items-center gap-2 text-sm font-bold">
+                    <AlertCircle size={18} />
+                    {message.text}
+                  </div>
+                )}
+                
+                {message && message.type === 'error' && (
+                  <div className="bg-red-50 text-red-700 p-4 rounded-xl border border-red-100 flex items-center gap-2 text-sm font-bold">
+                    <XCircle size={18} />
+                    {message.text}
+                  </div>
+                )}
 
                 {/* List */}
                 <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
@@ -278,52 +234,35 @@ export default function TeacherAttendance() {
                       <thead>
                         <tr className="bg-slate-50 text-slate-400 text-[10px] font-black uppercase tracking-widest">
                           <th className="px-6 py-4">Aluno</th>
-                          <th className="px-6 py-4 text-center">Presença</th>
-                          <th className="px-6 py-4 text-center">Falta</th>
-                          <th className="px-6 py-4 text-center">Justificado</th>
+                          <th className="px-6 py-4 text-center">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-50">
                         {filteredAttendance.map((student, idx) => {
-                          const originalIdx = attendance.findIndex(a => a.name === student.name);
                           return (
                             <tr key={`${student.name}-${idx}`} className="hover:bg-slate-50/50 transition-colors">
                               <td className="px-6 py-4 font-bold text-slate-900">{student.name}</td>
                               <td className="px-6 py-4 text-center">
-                                <button 
-                                  onClick={() => handleStatusChange(originalIdx, 'P')}
-                                  className={`size-10 rounded-xl inline-flex items-center justify-center transition-all ${
-                                    student.status === 'P' 
-                                      ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-200' 
-                                      : 'bg-slate-50 text-slate-300 hover:bg-slate-100'
-                                  }`}
-                                >
-                                  <CheckCircle2 size={20} />
-                                </button>
-                              </td>
-                              <td className="px-6 py-4 text-center">
-                                <button 
-                                  onClick={() => handleStatusChange(originalIdx, 'F')}
-                                  className={`size-10 rounded-xl inline-flex items-center justify-center transition-all ${
-                                    student.status === 'F' 
-                                      ? 'bg-red-500 text-white shadow-lg shadow-red-200' 
-                                      : 'bg-slate-50 text-slate-300 hover:bg-slate-100'
-                                  }`}
-                                >
-                                  <XCircle size={20} />
-                                </button>
-                              </td>
-                              <td className="px-6 py-4 text-center">
-                                <button 
-                                  onClick={() => handleStatusChange(originalIdx, 'J')}
-                                  className={`size-10 rounded-xl inline-flex items-center justify-center transition-all ${
-                                    student.status === 'J' 
-                                      ? 'bg-amber-500 text-white shadow-lg shadow-amber-200' 
-                                      : 'bg-slate-50 text-slate-300 hover:bg-slate-100'
-                                  }`}
-                                >
-                                  <AlertCircle size={20} />
-                                </button>
+                                {student.status === 'P' && (
+                                  <span className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-bold w-24">
+                                    <CheckCircle2 size={14} /> Presença
+                                  </span>
+                                )}
+                                {student.status === 'F' && (
+                                  <span className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-red-50 text-red-700 rounded-full text-xs font-bold w-24">
+                                    <XCircle size={14} /> Falta
+                                  </span>
+                                )}
+                                {student.status === 'J' && (
+                                  <span className="inline-flex items-center justify-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-700 rounded-full text-xs font-bold w-24">
+                                    <AlertCircle size={14} /> F. Just.
+                                  </span>
+                                )}
+                                {student.status === '-' && (
+                                  <span className="inline-flex items-center justify-center text-slate-400 font-bold w-24">
+                                    -
+                                  </span>
+                                )}
                               </td>
                             </tr>
                           );
@@ -333,41 +272,6 @@ export default function TeacherAttendance() {
                   </div>
                 </div>
 
-                {/* Actions */}
-                <div className="flex flex-col gap-4">
-                  {message && (
-                    <motion.div 
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className={`p-4 rounded-2xl flex items-center gap-3 ${
-                        message.type === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
-                      }`}
-                    >
-                      {message.type === 'success' ? <CheckCircle2 size={20} /> : <AlertCircle size={20} />}
-                      <span className="font-bold text-sm">{message.text}</span>
-                    </motion.div>
-                  )}
-
-                  {!saved && (
-                    <button
-                      onClick={handleSave}
-                      disabled={saving || attendance.length === 0}
-                      className="w-full bg-emerald-600 text-white py-4 rounded-2xl font-black flex items-center justify-center gap-2 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-xl shadow-emerald-200"
-                    >
-                      {saving ? (
-                        <>
-                          <Loader2 className="animate-spin" size={20} />
-                          Sincronizando com Google Sheets...
-                        </>
-                      ) : (
-                        <>
-                          <Save size={20} />
-                          {isEditing ? 'Atualizar Chamada' : 'Finalizar e Salvar'}
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
               </motion.div>
             )}
           </AnimatePresence>

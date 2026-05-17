@@ -18,8 +18,10 @@ import StudentDashboard from './pages/StudentDashboard';
 import StudentReportCard from './pages/StudentReportCard';
 import StudentAttendance from './pages/StudentAttendance';
 import TeacherDashboard from './pages/TeacherDashboard';
+import TeacherClassCouncil from './pages/TeacherClassCouncil';
 import TeacherOccurrences from './pages/TeacherOccurrences';
 import TeacherReports from './pages/TeacherReports';
+import TeacherAttendance from './pages/TeacherAttendance';
 import TeacherReportCards from './pages/TeacherReportCards';
 import ManagementDashboard from './pages/ManagementDashboard';
 import ManagementOccurrences from './pages/ManagementOccurrences';
@@ -77,10 +79,11 @@ export default function App() {
 
         {/* Teacher Dashboard Routes */}
         <Route path="/dashboard/docente" element={<ProtectedRoute role="docente"><TeacherDashboard /></ProtectedRoute>} />
+        <Route path="/dashboard/docente/conselho" element={<ProtectedRoute role="docente"><TeacherClassCouncil /></ProtectedRoute>} />
         <Route path="/dashboard/docente/ocorrencias" element={<ProtectedRoute role="docente"><TeacherOccurrences /></ProtectedRoute>} />
+        <Route path="/dashboard/docente/frequencia" element={<ProtectedRoute role="docente"><TeacherAttendance /></ProtectedRoute>} />
         <Route path="/dashboard/docente/boletins" element={<ProtectedRoute role="docente"><TeacherReportCards /></ProtectedRoute>} />
         <Route path="/dashboard/docente/estatisticas" element={<ProtectedRoute role="docente"><TeacherReports /></ProtectedRoute>} />
-        <Route path="/dashboard/docente/planos" element={<ProtectedRoute role="docente"><div className="p-10"><h1 className="text-2xl font-black">Planos de Aula</h1><p>Página em desenvolvimento.</p></div></ProtectedRoute>} />
 
         {/* Management Dashboard Routes */}
         <Route path="/dashboard/gestao" element={<ProtectedRoute role="gestao"><ManagementDashboard /></ProtectedRoute>} />
