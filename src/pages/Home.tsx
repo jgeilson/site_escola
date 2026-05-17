@@ -60,7 +60,7 @@ export default function Home() {
         <div className="absolute inset-0 bg-gradient-to-r from-slate-900/80 to-transparent z-10"></div>
         <div
           className="absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: "url('https://lh3.googleusercontent.com/aida-public/AB6AXuBWMsmpb2OkpwUDtwBOUl844aEmZsbP-zVuFvgEUmBFOU20NhBBOtBxza-f5LB80yfeyS6LZkd3Wb-1C0YeYLNA1OPZZM5Phlz3dX_eSn-C-bmeVlLbNS9mTYDWbMffU519BC0iSXcDA3B4oq4jM_qEalEjiModjVOad3miFy7UcTcjKyigz19Tcrdu_eVQr6y839-wUuU0HpPNJYsmiCgbiKXcmdzNAOWFbNh71Y3aCaAlb3lqU50GLBgdut1Xk_YhE98BMqgaXkM')" }}
+          style={{ backgroundImage: "url('https://drive.google.com/thumbnail?id=1kQEBvQSN1U66lAY2lFAEXi1Cc-PSGsUZ&sz=w1920-h1080')" }}
         ></div>
         <div className="relative z-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
           <div className="max-w-2xl">
@@ -78,7 +78,7 @@ export default function Home() {
               transition={{ delay: 0.3 }}
               className="text-lg md:text-xl text-white/90 mb-8 font-light"
             >
-              Educação de Qualidade e Gestão Eficiente a serviço da nossa comunidade escolar.
+              Educação de Qualidade e Gestão Eficiente a serviço da comunidade escolar.
             </motion.p>
             <motion.div
               initial={{ y: 20, opacity: 0 }}
@@ -90,7 +90,7 @@ export default function Home() {
                 Conheça nossa proposta
               </Link>
               <Link to="/contato" className="bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white border border-white/30 px-8 py-4 rounded-xl text-base font-bold transition-all">
-                Agendar Visita
+                Contato
               </Link>
             </motion.div>
           </div>
@@ -106,8 +106,8 @@ export default function Home() {
               <div className="relative rounded-xl overflow-hidden aspect-video shadow-2xl">
                 <img
                   className="w-full h-full object-cover"
-                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuAKXYaQaq6l37-VaEc6gUpqmrYlYpMsZS6eGDgXXMdcopG8ZCywmBFRMuJwYpaGkfmLQgmGXSpS7DKEdagszvSYUgTpdCIf0_4QpLTfMGXPLgtkUtVIQkZORc9ew_MOVvVNZdBtyuvvphuHM2UEwTphyminLcKqwpy0KEZ3-DSE_7T9-iMQxHIX5Xkyt6uGG_skjSO6F5nco0APRXpk_zUVVOrcR5MSGPiw4ZyCRqL12uMwJE1XqBcpQBEFhYfiBV90yw7BWUKkXhE"
-                  alt="Fachada moderna da ECI Milton Campos"
+                  src="https://drive.google.com/thumbnail?id=1e7z1eS6nj0W3TUkjeWYWLEHU1NOqDBlJ&sz=w1920-h1080"
+                  alt="Foto da ECI Milton Campos"
                   referrerPolicy="no-referrer"
                 />
               </div>
