@@ -33,8 +33,8 @@ export default function ManagementArea() {
       }
 
       if (response.ok && data.success) {
-        // Store user info in localStorage for the session
-        localStorage.setItem('user', JSON.stringify(data.user));
+        // Store user info in sessionStorage for the session
+        sessionStorage.setItem('user', JSON.stringify(data.user));
         navigate('/dashboard/gestao');
       } else {
         // Specifically handle 403 if it came as JSON

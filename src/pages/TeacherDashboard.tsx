@@ -10,7 +10,7 @@ export default function TeacherDashboard() {
     { label: 'Mensagens', value: '12', icon: Bell, color: 'text-purple-600', bg: 'bg-purple-50' },
   ];
 
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = JSON.parse(sessionStorage.getItem('user') || '{}');
 
   return (
     <DashboardLayout role="docente">

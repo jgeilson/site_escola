@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import React from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Layout from './components/Layout';
 import Home from './pages/Home';
 import About from './pages/About';
@@ -28,6 +29,31 @@ import ManagementReports from './pages/ManagementReports';
 import ManagementReportCards from './pages/ManagementReportCards';
 import ManagementClassCouncil from './pages/ManagementClassCouncil';
 
+function ProtectedRoute({ children, role }: { children: React.ReactNode; role: string }) {
+  const userStr = sessionStorage.getItem('user');
+  
+  if (!userStr) {
+    // Determine login path based on role
+    const loginPaths: Record<string, string> = {
+      'estudante': '/estudante',
+      'docente': '/docente',
+      'gestao': '/gestao'
+    };
+    return <Navigate to={loginPaths[role] || '/'} replace />;
+  }
+
+  try {
+    const user = JSON.parse(userStr);
+    if (!user || user.role !== role) {
+      return <Navigate to="/" replace />;
+    }
+  } catch (e) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <>{children}</>;
+}
+
 export default function App() {
   return (
     <Router>
@@ -43,27 +69,27 @@ export default function App() {
         <Route path="/signup" element={<Layout><Signup /></Layout>} />
 
         {/* Student Dashboard Routes */}
-        <Route path="/dashboard/estudante" element={<StudentDashboard />} />
-        <Route path="/dashboard/estudante/boletim" element={<StudentReportCard />} />
-        <Route path="/dashboard/estudante/frequencia" element={<StudentAttendance />} />
-        <Route path="/dashboard/estudante/ocorrencias" element={<div className="p-10"><h1 className="text-2xl font-black">Ocorrências</h1><p>Página em desenvolvimento.</p></div>} />
-        <Route path="/dashboard/estudante/horarios" element={<div className="p-10"><h1 className="text-2xl font-black">Horários</h1><p>Página em desenvolvimento.</p></div>} />
+        <Route path="/dashboard/estudante" element={<ProtectedRoute role="estudante"><StudentDashboard /></ProtectedRoute>} />
+        <Route path="/dashboard/estudante/boletim" element={<ProtectedRoute role="estudante"><StudentReportCard /></ProtectedRoute>} />
+        <Route path="/dashboard/estudante/frequencia" element={<ProtectedRoute role="estudante"><StudentAttendance /></ProtectedRoute>} />
+        <Route path="/dashboard/estudante/ocorrencias" element={<ProtectedRoute role="estudante"><div className="p-10"><h1 className="text-2xl font-black">Ocorrências</h1><p>Página em desenvolvimento.</p></div></ProtectedRoute>} />
+        <Route path="/dashboard/estudante/horarios" element={<ProtectedRoute role="estudante"><div className="p-10"><h1 className="text-2xl font-black">Horários</h1><p>Página em desenvolvimento.</p></div></ProtectedRoute>} />
 
         {/* Teacher Dashboard Routes */}
-        <Route path="/dashboard/docente" element={<TeacherDashboard />} />
-        <Route path="/dashboard/docente/ocorrencias" element={<TeacherOccurrences />} />
-        <Route path="/dashboard/docente/boletins" element={<TeacherReportCards />} />
-        <Route path="/dashboard/docente/estatisticas" element={<TeacherReports />} />
-        <Route path="/dashboard/docente/planos" element={<div className="p-10"><h1 className="text-2xl font-black">Planos de Aula</h1><p>Página em desenvolvimento.</p></div>} />
+        <Route path="/dashboard/docente" element={<ProtectedRoute role="docente"><TeacherDashboard /></ProtectedRoute>} />
+        <Route path="/dashboard/docente/ocorrencias" element={<ProtectedRoute role="docente"><TeacherOccurrences /></ProtectedRoute>} />
+        <Route path="/dashboard/docente/boletins" element={<ProtectedRoute role="docente"><TeacherReportCards /></ProtectedRoute>} />
+        <Route path="/dashboard/docente/estatisticas" element={<ProtectedRoute role="docente"><TeacherReports /></ProtectedRoute>} />
+        <Route path="/dashboard/docente/planos" element={<ProtectedRoute role="docente"><div className="p-10"><h1 className="text-2xl font-black">Planos de Aula</h1><p>Página em desenvolvimento.</p></div></ProtectedRoute>} />
 
         {/* Management Dashboard Routes */}
-        <Route path="/dashboard/gestao" element={<ManagementDashboard />} />
-        <Route path="/dashboard/gestao/ocorrencias" element={<ManagementOccurrences />} />
-        <Route path="/dashboard/gestao/frequencia" element={<ManagementAttendance />} />
-        <Route path="/dashboard/gestao/boletins" element={<ManagementReportCards />} />
-        <Route path="/dashboard/gestao/relatorio-ocorrencias" element={<ManagementOccurrenceReports />} />
-        <Route path="/dashboard/gestao/relatorios" element={<ManagementReports />} />
-        <Route path="/dashboard/gestao/conselho" element={<ManagementClassCouncil />} />
+        <Route path="/dashboard/gestao" element={<ProtectedRoute role="gestao"><ManagementDashboard /></ProtectedRoute>} />
+        <Route path="/dashboard/gestao/ocorrencias" element={<ProtectedRoute role="gestao"><ManagementOccurrences /></ProtectedRoute>} />
+        <Route path="/dashboard/gestao/frequencia" element={<ProtectedRoute role="gestao"><ManagementAttendance /></ProtectedRoute>} />
+        <Route path="/dashboard/gestao/boletins" element={<ProtectedRoute role="gestao"><ManagementReportCards /></ProtectedRoute>} />
+        <Route path="/dashboard/gestao/relatorio-ocorrencias" element={<ProtectedRoute role="gestao"><ManagementOccurrenceReports /></ProtectedRoute>} />
+        <Route path="/dashboard/gestao/relatorios" element={<ProtectedRoute role="gestao"><ManagementReports /></ProtectedRoute>} />
+        <Route path="/dashboard/gestao/conselho" element={<ProtectedRoute role="gestao"><ManagementClassCouncil /></ProtectedRoute>} />
       </Routes>
     </Router>
   );

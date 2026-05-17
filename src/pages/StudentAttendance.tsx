@@ -29,7 +29,7 @@ export default function StudentAttendance() {
     setLoading(true);
     setError(null);
     try {
-      const user = JSON.parse(localStorage.getItem('user') || '{}');
+      const user = JSON.parse(sessionStorage.getItem('user') || '{}');
       if (!user.name || !user.meta) {
         throw new Error('Informações do aluno não encontradas. Tente fazer login novamente.');
       }

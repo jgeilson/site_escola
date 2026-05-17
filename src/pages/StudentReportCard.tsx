@@ -13,7 +13,7 @@ export default function StudentReportCard() {
   useEffect(() => {
     const fetchGrades = async () => {
       try {
-        const userStr = localStorage.getItem('user');
+        const userStr = sessionStorage.getItem('user');
         if (!userStr) return;
         const userData = JSON.parse(userStr);
         setUser(userData);

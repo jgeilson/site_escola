@@ -24,7 +24,7 @@ export default function StudentDashboard() {
     { name: 'Biologia Molecular', teacher: 'Profa. Ana Beatriz', grade: '8.2', attendance: '95%' },
   ];
 
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = JSON.parse(sessionStorage.getItem('user') || '{}');
 
   return (
     <DashboardLayout role="estudante">

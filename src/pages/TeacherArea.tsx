@@ -33,7 +33,7 @@ export default function TeacherArea() {
       }
 
       if (response.ok && data.success) {
-        localStorage.setItem('user', JSON.stringify(data.user));
+        sessionStorage.setItem('user', JSON.stringify(data.user));
         navigate('/dashboard/docente');
       } else {
         // Specifically handle 403 if it came as JSON

@@ -36,7 +36,7 @@ export default function ManagementDashboard() {
   };
 
   useEffect(() => {
-    const userData = JSON.parse(localStorage.getItem('user') || '{}');
+    const userData = JSON.parse(sessionStorage.getItem('user') || '{}');
     setUser({ name: userData.name, meta: userData.meta });
 
     const fetchData = async () => {

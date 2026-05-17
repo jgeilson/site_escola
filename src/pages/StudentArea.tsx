@@ -33,7 +33,7 @@ export default function StudentArea() {
       }
 
       if (response.ok && data.success) {
-        localStorage.setItem('user', JSON.stringify(data.user));
+        sessionStorage.setItem('user', JSON.stringify(data.user));
         navigate('/dashboard/estudante');
       } else {
         // Specifically handle 403 if it came as JSON

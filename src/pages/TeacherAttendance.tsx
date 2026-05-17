@@ -119,7 +119,7 @@ export default function TeacherAttendance() {
     setSaving(true);
     setMessage(null);
     try {
-      const user = JSON.parse(localStorage.getItem('user') || '{}');
+      const user = JSON.parse(sessionStorage.getItem('user') || '{}');
       const res = await fetch('/api/management/attendance/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

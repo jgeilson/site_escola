@@ -27,7 +27,7 @@ export default function ManagementOccurrences() {
     fetchOccurrences();
   }, []);
 
-  const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
+  const storedUser = JSON.parse(sessionStorage.getItem('user') || '{}');
 
   return (
     <DashboardLayout role="gestao">

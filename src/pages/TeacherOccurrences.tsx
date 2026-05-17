@@ -26,7 +26,7 @@ export default function TeacherOccurrences() {
     fetchOccurrences();
   }, []);
 
-  const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
+  const storedUser = JSON.parse(sessionStorage.getItem('user') || '{}');
 
   return (
     <DashboardLayout role="docente">

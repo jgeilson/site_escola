@@ -33,8 +33,8 @@ export default function DashboardLayout({
   const navigate = useNavigate();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Fallback to localStorage if props are not provided
-  const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
+  // Fallback to sessionStorage if props are not provided
+  const storedUser = JSON.parse(sessionStorage.getItem('user') || '{}');
   const displayUserName = userName || storedUser.name || (
     role === 'gestao' ? 'Gestor' : 
     role === 'docente' ? 'Docente' : 
@@ -132,7 +132,10 @@ export default function DashboardLayout({
 
       <div className="p-4 border-t border-slate-100">
         <button 
-          onClick={() => navigate(`/${role}`)}
+          onClick={() => {
+            sessionStorage.removeItem('user');
+            navigate(`/${role}`);
+          }}
           className="w-full flex items-center gap-3 p-3 rounded-xl text-red-600 hover:bg-red-50 font-bold transition-colors"
         >
           <LogOut size={20} />
