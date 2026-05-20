@@ -10,7 +10,6 @@ export default defineConfig(({mode}) => {
     plugins: [react(), tailwindcss()],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(process.env.MY_GEMINI_API_KEY || process.env.GEMINI_API_KEY || env.MY_GEMINI_API_KEY || env.GEMINI_API_KEY || ''),
-      'process.env.NODE_ENV': JSON.stringify(mode),
       'import.meta.env.VITE_GEMINI_API_KEY': JSON.stringify(process.env.MY_GEMINI_API_KEY || process.env.GEMINI_API_KEY || env.MY_GEMINI_API_KEY || env.GEMINI_API_KEY || ''),
       'import.meta.env.VITE_GOOGLE_SHEET_ID': JSON.stringify(process.env.VITE_GOOGLE_SHEET_ID || env.VITE_GOOGLE_SHEET_ID || ''),
     },
