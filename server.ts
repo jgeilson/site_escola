@@ -728,6 +728,10 @@ app.put('/api/management/occurrences/:id', async (req, res) => {
         currentRow[9] = user || 'Desconhecido'; // Column J: DeactivatedBy
         currentRow[10] = new Date().toISOString(); // Column K: DeactivationDate
       } else if (action === 'edit') {
+        const creator = currentRow[8];
+        if (creator && user && creator !== user) {
+          throw new Error('Apenas o criador original pode alterar os dados principais.');
+        }
         const { occurrence } = req.body;
         currentRow[1] = occurrence.student;
         currentRow[2] = occurrence.class;
@@ -735,6 +739,11 @@ app.put('/api/management/occurrences/:id', async (req, res) => {
         currentRow[4] = occurrence.date;
         currentRow[5] = occurrence.description;
         currentRow[6] = occurrence.severity;
+      } else if (action === 'addendum') {
+        const { addendum } = req.body;
+        const dateStr = new Date().toLocaleDateString('pt-BR');
+        const addendumText = `\n\n[Adendo por ${user || 'Desconhecido'} em ${dateStr}]: ${addendum}`;
+        currentRow[5] = (currentRow[5] || '') + addendumText;
       }
 
       await service.updateRowInternal(sheetId, `Occurrences!A${actualRowIndex}:K${actualRowIndex}`, currentRow);

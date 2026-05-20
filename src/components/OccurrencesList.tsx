@@ -46,6 +46,7 @@ export default function OccurrencesList({
   const [students, setStudents] = useState<any[]>([]);
   const [classes, setClasses] = useState<string[]>([]);
   const [editingOccurrence, setEditingOccurrence] = useState<Occurrence | null>(null);
+  const [addendum, setAddendum] = useState('');
   const [newOccurrence, setNewOccurrence] = useState({
     student: '',
     class: '',
@@ -89,6 +90,7 @@ export default function OccurrencesList({
 
   const handleEdit = (occ: Occurrence) => {
     setEditingOccurrence(occ);
+    setAddendum('');
     setNewOccurrence({
       student: occ.student,
       class: occ.class,
@@ -135,11 +137,18 @@ export default function OccurrencesList({
     e.preventDefault();
     setIsSubmitting(true);
     try {
+      const isCreator = !editingOccurrence || !editingOccurrence.creator || editingOccurrence.creator === currentUser;
       const url = editingOccurrence ? `/api/management/occurrences/${editingOccurrence.id}` : '/api/management/occurrences';
       const method = editingOccurrence ? 'PUT' : 'POST';
-      const body = editingOccurrence 
-        ? { action: 'edit', occurrence: newOccurrence }
-        : { occurrence: newOccurrence, creator: currentUser };
+      
+      let body: any = {};
+      if (!editingOccurrence) {
+         body = { occurrence: newOccurrence, creator: currentUser };
+      } else if (isCreator) {
+         body = { action: 'edit', occurrence: newOccurrence, user: currentUser };
+      } else {
+         body = { action: 'addendum', addendum, user: currentUser };
+      }
 
       const response = await fetch(url, {
         method,
@@ -150,6 +159,7 @@ export default function OccurrencesList({
       if (response.ok) {
         setIsModalOpen(false);
         setEditingOccurrence(null);
+        setAddendum('');
         setNewOccurrence({
           student: '',
           class: '',
@@ -270,15 +280,44 @@ export default function OccurrencesList({
           <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden">
             <div className="p-6 border-b border-slate-100 flex justify-between items-center">
               <h2 className="text-xl font-black text-slate-900">
-                {editingOccurrence ? 'Editar Ocorrência' : 'Nova Ocorrência'}
+                {!editingOccurrence 
+                  ? 'Nova Ocorrência' 
+                  : (!editingOccurrence.creator || editingOccurrence.creator === currentUser 
+                     ? 'Editar Ocorrência' 
+                     : 'Adicionar Adendo')}
               </h2>
               <button onClick={() => { setIsModalOpen(false); setEditingOccurrence(null); }} className="text-slate-400 hover:text-slate-600">
                 <X size={24} />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
+              {editingOccurrence && editingOccurrence.creator && editingOccurrence.creator !== currentUser ? (
+                <div className="space-y-4">
+                  <div className="p-4 bg-slate-50 border border-slate-100 rounded-xl space-y-2 text-sm">
+                    <p><strong>Aluno:</strong> {editingOccurrence.student} (Turma {editingOccurrence.class})</p>
+                    <p><strong>Data:</strong> {new Date(editingOccurrence.date).toLocaleDateString('pt-BR')}</p>
+                    <p><strong>Tipo:</strong> {editingOccurrence.type} - {editingOccurrence.severity.toUpperCase()}</p>
+                    <p><strong>Criador:</strong> {editingOccurrence.creator}</p>
+                    <div className="mt-2 pt-2 border-t border-slate-200">
+                      <strong>Descrição Original:</strong>
+                      <p className="whitespace-pre-wrap text-slate-600 mt-1">{editingOccurrence.description}</p>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-500 uppercase">Adicionar Novo Adendo / Comentário</label>
+                    <textarea 
+                      required
+                      value={addendum}
+                      onChange={e => setAddendum(e.target.value)}
+                      className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm h-24 resize-none"
+                      placeholder="Descreva a atualização ou acompanhamento..."
+                    />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-500 uppercase">Turma</label>
                   <select 
                     required
@@ -350,16 +389,18 @@ export default function OccurrencesList({
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-500 uppercase">Descrição</label>
-                <textarea 
-                  required
-                  value={newOccurrence.description}
-                  onChange={e => setNewOccurrence({...newOccurrence, description: e.target.value})}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm h-24 resize-none"
-                  placeholder="Detalhes da ocorrência..."
-                />
-              </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-500 uppercase">Descrição</label>
+                    <textarea 
+                      required
+                      value={newOccurrence.description}
+                      onChange={e => setNewOccurrence({...newOccurrence, description: e.target.value})}
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm h-24 resize-none"
+                      placeholder="Detalhes da ocorrência..."
+                    />
+                  </div>
+                </>
+              )}
 
               <button 
                 disabled={isSubmitting}
