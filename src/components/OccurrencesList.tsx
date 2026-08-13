@@ -20,16 +20,22 @@ interface OccurrencesListProps {
   currentUser: string;
 }
 
-const OCCURRENCE_TYPES = [
+export const OCCURRENCE_TYPES = [
   'Atraso',
   'Indisciplina em sala',
   'Falta de material',
   'Conflito entre alunos',
   'Uso indevido de celular',
-  'Desrespeito ao professor',
-  'Destaque Positivo',
+  'Desrespeito ao professor/equipe',
   'Não realizou tarefa',
-  'Saída antecipada',
+  'Saída antecipada / Evasão',
+  'Uniforme inadequado',
+  'Agressão verbal/física',
+  'Danificação de patrimônio',
+  'Uso de cigarro / eletrônico (vape)',
+  'Cola / Fraude em avaliação',
+  'Uso de linguagem imprópria',
+  'Elogio / Destaque Positivo',
   'Outros'
 ];
 
@@ -47,6 +53,8 @@ export default function OccurrencesList({
   const [classes, setClasses] = useState<string[]>([]);
   const [editingOccurrence, setEditingOccurrence] = useState<Occurrence | null>(null);
   const [addendum, setAddendum] = useState('');
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+  const [customType, setCustomType] = useState('');
   const [newOccurrence, setNewOccurrence] = useState({
     student: '',
     class: '',
@@ -88,9 +96,35 @@ export default function OccurrencesList({
     fetchStudents(className);
   };
 
+  const handleToggleType = (type: string) => {
+    if (selectedTypes.includes(type)) {
+      setSelectedTypes(selectedTypes.filter(t => t !== type));
+    } else {
+      setSelectedTypes([...selectedTypes, type]);
+    }
+  };
+
   const handleEdit = (occ: Occurrence) => {
     setEditingOccurrence(occ);
     setAddendum('');
+    
+    // Parse existing types
+    if (occ.type) {
+      const parsed = occ.type.split(',').map(s => s.trim());
+      const knownTypes = parsed.filter(p => OCCURRENCE_TYPES.includes(p));
+      const unknownTypes = parsed.filter(p => !OCCURRENCE_TYPES.includes(p));
+      if (unknownTypes.length > 0) {
+        knownTypes.push('Outros');
+        setCustomType(unknownTypes.join(', '));
+      } else {
+        setCustomType('');
+      }
+      setSelectedTypes(knownTypes);
+    } else {
+      setSelectedTypes([]);
+      setCustomType('');
+    }
+
     setNewOccurrence({
       student: occ.student,
       class: occ.class,
@@ -135,17 +169,36 @@ export default function OccurrencesList({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const isCreator = !editingOccurrence || !editingOccurrence.creator || editingOccurrence.creator === currentUser;
+
+    if (!editingOccurrence || isCreator) {
+      if (selectedTypes.length === 0) {
+        alert('Por favor, selecione pelo menos um tipo de ocorrência.');
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
-      const isCreator = !editingOccurrence || !editingOccurrence.creator || editingOccurrence.creator === currentUser;
+      let finalType = selectedTypes.filter(t => t !== 'Outros').join(', ');
+      if (selectedTypes.includes('Outros') && customType.trim()) {
+        finalType = finalType ? `${finalType}, ${customType.trim()}` : customType.trim();
+      }
+
+      const occurrencePayload = {
+        ...newOccurrence,
+        type: finalType || newOccurrence.type || 'Outros'
+      };
+
       const url = editingOccurrence ? `/api/management/occurrences/${editingOccurrence.id}` : '/api/management/occurrences';
       const method = editingOccurrence ? 'PUT' : 'POST';
       
       let body: any = {};
       if (!editingOccurrence) {
-         body = { occurrence: newOccurrence, creator: currentUser };
+         body = { occurrence: occurrencePayload, creator: currentUser };
       } else if (isCreator) {
-         body = { action: 'edit', occurrence: newOccurrence, user: currentUser };
+         body = { action: 'edit', occurrence: occurrencePayload, user: currentUser };
       } else {
          body = { action: 'addendum', addendum, user: currentUser };
       }
@@ -160,6 +213,8 @@ export default function OccurrencesList({
         setIsModalOpen(false);
         setEditingOccurrence(null);
         setAddendum('');
+        setSelectedTypes([]);
+        setCustomType('');
         setNewOccurrence({
           student: '',
           class: '',
@@ -186,7 +241,20 @@ export default function OccurrencesList({
         </div>
         {showAddButton && (
           <button 
-            onClick={() => setIsModalOpen(true)}
+            onClick={() => {
+              setEditingOccurrence(null);
+              setSelectedTypes([]);
+              setCustomType('');
+              setNewOccurrence({
+                student: '',
+                class: '',
+                type: '',
+                date: new Date().toISOString().split('T')[0],
+                description: '',
+                severity: 'baixa'
+              });
+              setIsModalOpen(true);
+            }}
             className="flex items-center gap-2 bg-primary text-white px-6 py-3 rounded-xl font-bold hover:opacity-90 transition-all shadow-lg shadow-primary/20"
           >
             <Plus size={20} />
@@ -215,7 +283,7 @@ export default function OccurrencesList({
               <tr className="bg-slate-50 text-slate-400 text-[10px] font-black uppercase tracking-widest">
                 <th className="px-6 py-5">Aluno</th>
                 <th className="px-6 py-5">Turma</th>
-                <th className="px-6 py-5">Tipo</th>
+                <th className="px-6 py-5">Tipo(s)</th>
                 <th className="px-6 py-5">Data</th>
                 <th className="px-6 py-5">Severidade</th>
                 <th className="px-6 py-5">Criador</th>
@@ -234,7 +302,15 @@ export default function OccurrencesList({
                     </div>
                   </td>
                   <td className="px-6 py-4 text-slate-500 text-sm">{item.class}</td>
-                  <td className="px-6 py-4 text-slate-500 text-sm font-medium">{item.type}</td>
+                  <td className="px-6 py-4">
+                    <div className="flex flex-wrap gap-1 max-w-xs">
+                      {item.type ? item.type.split(',').map((t, idx) => (
+                        <span key={idx} className="px-2 py-0.5 bg-slate-100 text-slate-700 text-xs font-semibold rounded-md border border-slate-200/60">
+                          {t.trim()}
+                        </span>
+                      )) : <span className="text-slate-400 text-xs italic">Não informado</span>}
+                    </div>
+                  </td>
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-2 text-slate-400 text-xs">
                       <Calendar size={14} />
@@ -276,10 +352,10 @@ export default function OccurrencesList({
 
       {/* Modal Nova Ocorrência */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden">
-            <div className="p-6 border-b border-slate-100 flex justify-between items-center">
-              <h2 className="text-xl font-black text-slate-900">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4 overflow-hidden">
+          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col my-auto">
+            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center shrink-0">
+              <h2 className="text-lg sm:text-xl font-black text-slate-900">
                 {!editingOccurrence 
                   ? 'Nova Ocorrência' 
                   : (!editingOccurrence.creator || editingOccurrence.creator === currentUser 
@@ -287,13 +363,13 @@ export default function OccurrencesList({
                      : 'Adicionar Adendo')}
               </h2>
               <button onClick={() => { setIsModalOpen(false); setEditingOccurrence(null); }} className="text-slate-400 hover:text-slate-600">
-                <X size={24} />
+                <X size={22} />
               </button>
             </div>
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-3.5 overflow-y-auto flex-1">
               {editingOccurrence && editingOccurrence.creator && editingOccurrence.creator !== currentUser ? (
-                <div className="space-y-4">
-                  <div className="p-4 bg-slate-50 border border-slate-100 rounded-xl space-y-2 text-sm">
+                <div className="space-y-3">
+                  <div className="p-3.5 bg-slate-50 border border-slate-100 rounded-xl space-y-1.5 text-xs">
                     <p><strong>Aluno:</strong> {editingOccurrence.student} (Turma {editingOccurrence.class})</p>
                     <p><strong>Data:</strong> {new Date(editingOccurrence.date).toLocaleDateString('pt-BR')}</p>
                     <p><strong>Tipo:</strong> {editingOccurrence.type} - {editingOccurrence.severity.toUpperCase()}</p>
@@ -309,93 +385,120 @@ export default function OccurrencesList({
                       required
                       value={addendum}
                       onChange={e => setAddendum(e.target.value)}
-                      className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm h-24 resize-none"
+                      className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary outline-none text-xs h-20 resize-none"
                       placeholder="Descreva a atualização ou acompanhamento..."
                     />
                   </div>
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase">Turma</label>
-                  <select 
-                    required
-                    value={newOccurrence.class}
-                    onChange={e => handleClassChange(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm"
-                  >
-                    <option value="">Selecione a turma</option>
-                    {classes.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase">Aluno</label>
-                  <select 
-                    required
-                    disabled={!newOccurrence.class}
-                    value={newOccurrence.student}
-                    onChange={e => setNewOccurrence({...newOccurrence, student: e.target.value})}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm disabled:opacity-50"
-                  >
-                    <option value="">{newOccurrence.class ? 'Selecione o aluno' : 'Selecione a turma primeiro'}</option>
-                    {students.map((s, idx) => <option key={`${s.id}-${idx}`} value={s.name}>{s.name}</option>)}
-                  </select>
-                </div>
-              </div>
+                      <label className="text-[11px] font-bold text-slate-500 uppercase">Turma</label>
+                      <select 
+                        required
+                        value={newOccurrence.class}
+                        onChange={e => handleClassChange(e.target.value)}
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-xs"
+                      >
+                        <option value="">Selecione a turma</option>
+                        {classes.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-500 uppercase">Aluno</label>
+                      <select 
+                        required
+                        disabled={!newOccurrence.class}
+                        value={newOccurrence.student}
+                        onChange={e => setNewOccurrence({...newOccurrence, student: e.target.value})}
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-xs disabled:opacity-50"
+                      >
+                        <option value="">{newOccurrence.class ? 'Selecione o aluno' : 'Selecione a turma primeiro'}</option>
+                        {students.map((s, idx) => <option key={`${s.id}-${idx}`} value={s.name}>{s.name}</option>)}
+                      </select>
+                    </div>
+                  </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase">Tipo</label>
-                  <select 
-                    required
-                    value={newOccurrence.type}
-                    onChange={e => setNewOccurrence({...newOccurrence, type: e.target.value})}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm"
-                  >
-                    <option value="">Selecione o tipo</option>
-                    {OCCURRENCE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase">Data</label>
-                  <input 
-                    required
-                    type="date" 
-                    value={newOccurrence.date}
-                    onChange={e => setNewOccurrence({...newOccurrence, date: e.target.value})}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm"
-                  />
-                </div>
-              </div>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center">
+                      <label className="text-[11px] font-bold text-slate-500 uppercase">
+                        Tipos de Ocorrência (selecione uma ou mais)
+                      </label>
+                      <span className="text-[10px] font-bold text-primary">
+                        {selectedTypes.length} selecionado(s)
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto p-2 bg-slate-50 border border-slate-100 rounded-xl">
+                      {OCCURRENCE_TYPES.map(t => {
+                        const isSelected = selectedTypes.includes(t);
+                        return (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => handleToggleType(t)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all border ${
+                              isSelected 
+                                ? 'bg-primary text-white border-primary shadow-sm' 
+                                : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-100/50'
+                            }`}
+                          >
+                            {isSelected ? '✓ ' : '+ '}{t}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedTypes.includes('Outros') && (
+                      <input 
+                        type="text"
+                        placeholder="Especifique o outro tipo de ocorrência..."
+                        value={customType}
+                        onChange={e => setCustomType(e.target.value)}
+                        className="w-full mt-1.5 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-primary outline-none"
+                      />
+                    )}
+                  </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-500 uppercase">Severidade</label>
-                <div className="flex gap-2">
-                  {(['baixa', 'media', 'alta'] as const).map(s => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setNewOccurrence({...newOccurrence, severity: s})}
-                      className={`flex-1 py-2 rounded-lg text-[10px] font-black uppercase border transition-all ${
-                        newOccurrence.severity === s 
-                        ? severityColors[s] + ' border-transparent ring-2 ring-offset-1 ring-slate-200' 
-                        : 'bg-white border-slate-200 text-slate-400'
-                      }`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-500 uppercase">Data da Ocorrência</label>
+                      <input 
+                        required
+                        type="date" 
+                        value={newOccurrence.date}
+                        onChange={e => setNewOccurrence({...newOccurrence, date: e.target.value})}
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-500 uppercase">Severidade</label>
+                      <div className="flex gap-1.5 h-[38px] items-center">
+                        {(['baixa', 'media', 'alta'] as const).map(s => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => setNewOccurrence({...newOccurrence, severity: s})}
+                            className={`flex-1 py-2 rounded-lg text-[10px] font-black uppercase border transition-all h-full ${
+                              newOccurrence.severity === s 
+                              ? severityColors[s] + ' border-transparent ring-2 ring-offset-1 ring-slate-200' 
+                              : 'bg-white border-slate-200 text-slate-400'
+                            }`}
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-500 uppercase">Descrição</label>
+                    <label className="text-[11px] font-bold text-slate-500 uppercase">Descrição</label>
                     <textarea 
                       required
                       value={newOccurrence.description}
                       onChange={e => setNewOccurrence({...newOccurrence, description: e.target.value})}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm h-24 resize-none"
+                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary outline-none text-xs h-20 resize-none"
                       placeholder="Detalhes da ocorrência..."
                     />
                   </div>
@@ -404,9 +507,9 @@ export default function OccurrencesList({
 
               <button 
                 disabled={isSubmitting}
-                className="w-full py-4 bg-primary text-white rounded-xl font-bold shadow-xl shadow-primary/20 hover:opacity-90 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full py-3 bg-primary text-white rounded-xl font-bold shadow-lg shadow-primary/20 hover:opacity-90 transition-all flex items-center justify-center gap-2 text-sm disabled:opacity-50 mt-2"
               >
-                {isSubmitting ? <Loader2 className="animate-spin" size={20} /> : (editingOccurrence ? 'Salvar Alterações' : 'Salvar Ocorrência')}
+                {isSubmitting ? <Loader2 className="animate-spin" size={18} /> : (editingOccurrence ? 'Salvar Alterações' : 'Salvar Ocorrência')}
               </button>
             </form>
           </div>

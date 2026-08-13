@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import DashboardLayout from '../components/DashboardLayout';
+import { OCCURRENCE_TYPES } from '../components/OccurrencesList';
 import { FileText, Download, TrendingUp, Filter, Loader2, BrainCircuit } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts';
 import { GoogleGenAI } from "@google/genai";
@@ -73,28 +74,23 @@ export default function ManagementOccurrenceReports() {
 
   const filteredOccurrences = occurrences.filter(occ => {
     const matchStudent = selectedStudent ? occ.student === selectedStudent : true;
-    const matchType = selectedType ? occ.type === selectedType : true;
+    const matchType = selectedType ? (occ.type && occ.type.toLowerCase().includes(selectedType.toLowerCase())) : true;
     const matchStart = startDate ? new Date(occ.date) >= new Date(startDate) : true;
     const matchEnd = endDate ? new Date(occ.date) <= new Date(endDate) : true;
     return matchStudent && matchType && matchStart && matchEnd;
   });
 
   const students = Array.from(new Set(occurrences.map(o => o.student))).sort();
-  const types = [
-    'Atraso',
-    'Indisciplina em sala',
-    'Falta de material',
-    'Conflito entre alunos',
-    'Uso indevido de celular',
-    'Desrespeito ao professor',
-    'Destaque Positivo',
-    'Não realizou tarefa',
-    'Saída antecipada',
-    'Outros'
-  ];
+  const types = OCCURRENCE_TYPES;
 
   const occurrencesByType = filteredOccurrences.reduce((acc: any, curr: any) => {
-    acc[curr.type] = (acc[curr.type] || 0) + 1;
+    if (!curr.type) return acc;
+    const splitTypes = curr.type.split(',').map((t: string) => t.trim());
+    splitTypes.forEach((t: string) => {
+      if (t) {
+        acc[t] = (acc[t] || 0) + 1;
+      }
+    });
     return acc;
   }, {});
 
@@ -437,7 +433,15 @@ export default function ManagementOccurrenceReports() {
                   <tr key={idx} className="border-b border-slate-50 last:border-0 hover:bg-slate-50">
                     <td className="py-4">{occ.date}</td>
                     <td className="py-4 font-medium">{occ.student}</td>
-                    <td className="py-4">{occ.type}</td>
+                    <td className="py-4">
+                      <div className="flex flex-wrap gap-1 max-w-xs">
+                        {occ.type ? occ.type.split(',').map((t: string, idx: number) => (
+                          <span key={idx} className="px-2 py-0.5 bg-slate-100 text-slate-700 text-xs font-semibold rounded-md border border-slate-200/60">
+                            {t.trim()}
+                          </span>
+                        )) : <span className="text-slate-400 text-xs italic">Não informado</span>}
+                      </div>
+                    </td>
                     <td className="py-4">
                       <span className={`px-2 py-1 rounded-full text-xs font-bold ${occ.severity === 'Alta' ? 'bg-red-50 text-red-600' : occ.severity === 'Média' ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>
                         {occ.severity}
