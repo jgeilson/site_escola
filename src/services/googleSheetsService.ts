@@ -15,7 +15,7 @@ export class GoogleSheetsService {
     return next;
   }
 
-  private getAuth() {
+  public getAuth() {
     if (this._auth) return this._auth;
 
     let email = (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '').trim().replace(/^["']|["']$/g, '');
@@ -62,7 +62,7 @@ export class GoogleSheetsService {
           client_email: email,
           private_key: key,
         },
-        scopes: ['https://www.googleapis.com/auth/spreadsheets'],
+        scopes: ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive'],
       });
       
       console.log('Google Auth initialized successfully for:', email);

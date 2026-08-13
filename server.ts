@@ -8,6 +8,8 @@ import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { googleSheetsService } from './src/services/googleSheetsService.js';
+import multer from 'multer';
+import { googleDriveService } from './src/services/googleDriveService.js';
 
 const app = express();
 const PORT = 3000;
@@ -21,7 +23,7 @@ const loginLimiter = rateLimit({
 });
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 app.set('trust proxy', 1); // Confiar no proxy para rate-limit
 
 app.use((req, res, next) => {
@@ -135,7 +137,48 @@ app.get('/api/instagram-feed', async (req, res) => {
   }
 });
 
-// Auth Login
+app.post('/api/student/upload-photo', async (req, res) => {
+  try {
+    const { username, photoBase64 } = req.body;
+    
+    if (!username || !photoBase64) {
+      return res.status(400).json({ error: 'Username e photoBase64 são obrigatórios' });
+    }
+
+    if (photoBase64.length > 50000) {
+      return res.status(400).json({ error: 'A imagem é muito grande mesmo após compressão.' });
+    }
+
+    const sheetId = process.env.GOOGLE_SHEET_ID_USERS;
+    if (!sheetId) throw new Error('Users Sheet ID not configured');
+
+    const photoUrl = photoBase64;
+    
+    // We expect "estudantes" sheet. Need to find the user row.
+    // Let's assume columns: A:Name, B:User, C:Pass, D:Role, E:Authorized, F:PhotoURL
+    const rows = await googleSheetsService.getRows(sheetId, 'estudantes!A:F');
+    const rowIndex = rows?.findIndex(row => row[1] === username);
+    
+    if (rowIndex !== undefined && rowIndex !== -1) {
+      const actualRowIndex = rowIndex + 1; // getRows starts at 1
+      const currentRow = rows![rowIndex];
+      while (currentRow.length < 6) currentRow.push('');
+      currentRow[5] = photoUrl;
+      
+      await googleSheetsService.updateRowInternal(sheetId, `estudantes!A${actualRowIndex}:F${actualRowIndex}`, currentRow);
+      console.log(`Updated photo URL for ${username} in sheet`);
+    } else {
+      console.warn(`User ${username} not found in estudantes sheet`);
+    }
+
+    res.json({ success: true, photoUrl });
+
+  } catch (error: any) {
+    console.error('Photo upload error:', error);
+    res.status(500).json({ error: 'Erro ao fazer upload da imagem' });
+  }
+});
+
 app.post('/api/auth/login', loginLimiter, async (req, res) => {
   console.log('Login attempt:', req.body.username, req.body.role);
   const { username, password, role } = req.body;
@@ -150,6 +193,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
     let tabName = 'estudantes';
     if (role === 'docente') tabName = 'professores';
     if (role === 'gestao') tabName = 'gestao';
+    if (role === 'secretaria') tabName = 'secretaria';
 
     // Fetch rows from the specific tab
     // Expected columns: A:Name, B:User, C:Pass, D:Role, E:Authorized
@@ -166,8 +210,8 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
     const passwordMatch = user && (await bcrypt.compare(password, user[2]) || password === user[2]);
 
     if (user && passwordMatch) {
-      // Check authorization for teachers and management
-      if (role === 'docente' || role === 'gestao') {
+      // Check authorization for teachers, management and secretaria
+      if (role === 'docente' || role === 'gestao' || role === 'secretaria') {
         const authorized = user[4]; // Column E
         const isAuthorized = authorized && (
           authorized.toUpperCase() === 'SIM' || 
@@ -193,6 +237,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
           role: role, // Use the role from request to ensure consistency
           name: user[0],
           meta: user[3], // Column D
+          photoUrl: user[5], // Column F
         }
       });
     } else {
@@ -222,6 +267,7 @@ app.post('/api/auth/signup', async (req, res) => {
     let tabName = 'professores';
     if (role === 'gestao') tabName = 'gestao';
     if (role === 'estudante') tabName = 'estudantes';
+    if (role === 'secretaria') tabName = 'secretaria';
     
     // Check if user already exists
     console.log('Fetching existing rows...');
@@ -257,6 +303,76 @@ app.post('/api/auth/signup', async (req, res) => {
   } catch (error: any) {
     console.error('Signup error:', error);
     res.status(500).json({ error: `Erro ao realizar cadastro: ${error.message || 'Erro desconhecido'}` });
+  }
+});
+
+// Secretariat Endpoints
+app.get('/api/secretaria/users/:role', async (req, res) => {
+  const { role } = req.params;
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_USERS;
+    if (!sheetId) throw new Error('GOOGLE_SHEET_ID_USERS is not defined');
+
+    let tabName = 'estudantes';
+    if (role === 'docente') tabName = 'professores';
+    if (role === 'gestao') tabName = 'gestao';
+    if (role === 'secretaria') tabName = 'secretaria';
+
+    const rows = await googleSheetsService.getRows(sheetId, `${tabName}!A2:F`);
+    if (!rows) {
+      return res.json([]);
+    }
+
+    const users = rows.map((row, index) => ({
+      name: row[0] || '',
+      username: row[1] || '',
+      role: row[3] || role,
+      authorized: row[4] || 'NÃO',
+      photoUrl: row[5] || '',
+      rowIndex: index + 2, // starting at row 2
+    }));
+
+    res.json(users);
+  } catch (error: any) {
+    console.error('Error fetching secretariat users:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/secretaria/authorize', async (req, res) => {
+  const { role, username, authorized } = req.body;
+  try {
+    const sheetId = process.env.GOOGLE_SHEET_ID_USERS;
+    if (!sheetId) throw new Error('GOOGLE_SHEET_ID_USERS is not defined');
+
+    let tabName = 'estudantes';
+    if (role === 'docente') tabName = 'professores';
+    if (role === 'gestao') tabName = 'gestao';
+    if (role === 'secretaria') tabName = 'secretaria';
+
+    const rows = await googleSheetsService.getRows(sheetId, `${tabName}!A:F`);
+    if (!rows) throw new Error('Nenhum usuário encontrado');
+
+    const rowIndex = rows.findIndex(row => row[1] === username);
+    if (rowIndex === -1) {
+      return res.status(404).json({ error: 'Usuário não encontrado' });
+    }
+
+    const actualRowIndex = rowIndex + 1; // 1-indexed for sheets
+    const currentRow = rows[rowIndex];
+    
+    while (currentRow.length < 6) {
+      currentRow.push('');
+    }
+    currentRow[4] = authorized ? 'SIM' : 'NÃO';
+
+    console.log(`Updating authorization for ${username} on ${tabName}!A${actualRowIndex}:F${actualRowIndex}`);
+    await googleSheetsService.updateRowInternal(sheetId, `${tabName}!A${actualRowIndex}:F${actualRowIndex}`, currentRow);
+
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('Error authorizing user:', error);
+    res.status(500).json({ error: error.message });
   }
 });
 

@@ -31,6 +31,10 @@ import ManagementReports from './pages/ManagementReports';
 import ManagementReportCards from './pages/ManagementReportCards';
 import ManagementClassCouncil from './pages/ManagementClassCouncil';
 
+import SecretariaArea from './pages/SecretariaArea';
+import SecretariaAttendance from './pages/SecretariaAttendance';
+import SecretariaReportCards from './pages/SecretariaReportCards';
+
 function ProtectedRoute({ children, role }: { children: React.ReactNode; role: string }) {
   const userStr = sessionStorage.getItem('user');
   
@@ -39,7 +43,8 @@ function ProtectedRoute({ children, role }: { children: React.ReactNode; role: s
     const loginPaths: Record<string, string> = {
       'estudante': '/estudante',
       'docente': '/docente',
-      'gestao': '/gestao'
+      'gestao': '/gestao',
+      'secretaria': '/secretaria'
     };
     return <Navigate to={loginPaths[role] || '/'} replace />;
   }
@@ -68,6 +73,7 @@ export default function App() {
         <Route path="/estudante" element={<Layout><StudentArea /></Layout>} />
         <Route path="/docente" element={<Layout><TeacherArea /></Layout>} />
         <Route path="/gestao" element={<Layout><ManagementArea /></Layout>} />
+        <Route path="/secretaria" element={<Layout><SecretariaArea /></Layout>} />
         <Route path="/signup" element={<Layout><Signup /></Layout>} />
 
         {/* Student Dashboard Routes */}
@@ -93,6 +99,11 @@ export default function App() {
         <Route path="/dashboard/gestao/relatorio-ocorrencias" element={<ProtectedRoute role="gestao"><ManagementOccurrenceReports /></ProtectedRoute>} />
         <Route path="/dashboard/gestao/relatorios" element={<ProtectedRoute role="gestao"><ManagementReports /></ProtectedRoute>} />
         <Route path="/dashboard/gestao/conselho" element={<ProtectedRoute role="gestao"><ManagementClassCouncil /></ProtectedRoute>} />
+
+        {/* Secretariat Dashboard Routes */}
+        <Route path="/dashboard/secretaria" element={<Navigate to="/dashboard/secretaria/frequencia" replace />} />
+        <Route path="/dashboard/secretaria/frequencia" element={<ProtectedRoute role="secretaria"><SecretariaAttendance /></ProtectedRoute>} />
+        <Route path="/dashboard/secretaria/boletins" element={<ProtectedRoute role="secretaria"><SecretariaReportCards /></ProtectedRoute>} />
       </Routes>
     </Router>
   );

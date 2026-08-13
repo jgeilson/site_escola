@@ -5,11 +5,102 @@ import {
   ChevronRight,
   BookOpen,
   CheckCircle2,
-  Calendar
+  Calendar,
+  Camera,
+  Loader2
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import React, { useState, useRef } from 'react';
 
 export default function StudentDashboard() {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [user, setUser] = useState(() => JSON.parse(sessionStorage.getItem('user') || '{}'));
+  
+  const compressImage = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          let { width, height } = img;
+          const MAX_SIZE = 150;
+          
+          if (width > height) {
+            if (width > MAX_SIZE) {
+              height *= MAX_SIZE / width;
+              width = MAX_SIZE;
+            }
+          } else {
+            if (height > MAX_SIZE) {
+              width *= MAX_SIZE / height;
+              height = MAX_SIZE;
+            }
+          }
+          
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+             // Preencher fundo com branco caso a imagem tenha transparência
+             ctx.fillStyle = '#FFFFFF';
+             ctx.fillRect(0, 0, width, height);
+             ctx.drawImage(img, 0, 0, width, height);
+          }
+          
+          resolve(canvas.toDataURL('image/jpeg', 0.5));
+        };
+        img.onerror = (err) => reject(err);
+        img.src = event.target?.result as string;
+      };
+      reader.onerror = (err) => reject(err);
+    });
+  };
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 10 * 1024 * 1024) {
+      alert('A imagem deve ter no máximo 10MB.');
+      return;
+    }
+
+    setIsUploading(true);
+
+    try {
+      const compressedBase64 = await compressImage(file);
+      
+      const response = await fetch('/api/student/upload-photo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          username: user.username,
+          photoBase64: compressedBase64,
+        }),
+      });
+
+      const data = await response.json();
+      if (response.ok && data.photoUrl) {
+        const updatedUser = { ...user, photoUrl: data.photoUrl };
+        setUser(updatedUser);
+        sessionStorage.setItem('user', JSON.stringify(updatedUser));
+        alert('Foto atualizada com sucesso!');
+      } else {
+        alert(data.error || 'Erro ao enviar a imagem.');
+      }
+    } catch (error) {
+      console.error('Error uploading photo:', error);
+      alert('Erro inesperado ao enviar a imagem.');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   const stats = [
     { label: 'Média Geral', value: '8.4', icon: BookOpen, color: 'text-blue-600', bg: 'bg-blue-50' },
     { label: 'Frequência', value: '96%', icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-50' },
@@ -24,13 +115,40 @@ export default function StudentDashboard() {
     { name: 'Biologia Molecular', teacher: 'Profa. Ana Beatriz', grade: '8.2', attendance: '95%' },
   ];
 
-  const user = JSON.parse(sessionStorage.getItem('user') || '{}');
-
   return (
     <DashboardLayout role="estudante">
-      <header className="mb-10">
-        <h1 className="text-3xl font-black text-slate-900">Bem-vindo, {user.name || 'Aluno'}!</h1>
-        <p className="text-slate-500">{user.meta || 'Área do Aluno'}</p>
+      <header className="mb-10 flex items-center space-x-6">
+        <div className="relative group">
+          <div className="size-24 rounded-full overflow-hidden bg-slate-200 flex items-center justify-center border-4 border-white shadow-lg">
+            {isUploading ? (
+              <Loader2 className="animate-spin text-primary" size={32} />
+            ) : user.photoUrl ? (
+              <img src={user.photoUrl} alt={user.name} className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-4xl text-slate-400 font-bold">{user.name?.charAt(0) || 'A'}</span>
+            )}
+          </div>
+          
+          <button 
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+            className="absolute bottom-0 right-0 p-2 bg-primary text-white rounded-full shadow-lg hover:bg-primary/90 transition-colors disabled:opacity-50"
+            title="Alterar foto"
+          >
+            <Camera size={16} />
+          </button>
+          <input 
+            type="file" 
+            ref={fileInputRef} 
+            onChange={handlePhotoUpload} 
+            accept="image/*" 
+            className="hidden" 
+          />
+        </div>
+        <div>
+          <h1 className="text-3xl font-black text-slate-900">Bem-vindo, {user.name || 'Aluno'}!</h1>
+          <p className="text-slate-500">{user.meta || 'Área do Aluno'}</p>
+        </div>
       </header>
 
       {/* Stats Grid */}

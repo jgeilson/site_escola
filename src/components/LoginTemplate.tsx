@@ -5,7 +5,7 @@ import { GraduationCap, Lock, User, ArrowRight, Loader2 } from 'lucide-react';
 interface LoginTemplateProps {
   title: string;
   subtitle: string;
-  role: 'estudante' | 'docente' | 'gestao';
+  role: 'estudante' | 'docente' | 'gestao' | 'secretaria';
   image: string;
   onLogin?: (username: string, password: string) => void;
   isLoading?: boolean;
@@ -21,12 +21,14 @@ export default function LoginTemplate({ title, subtitle, role, image, onLogin, i
     estudante: 'bg-primary',
     docente: 'bg-emerald-600',
     gestao: 'bg-slate-800',
+    secretaria: 'bg-indigo-600',
   };
 
   const textColors = {
     estudante: 'text-primary',
     docente: 'text-emerald-600',
     gestao: 'text-slate-800',
+    secretaria: 'text-indigo-600',
   };
 
   const handleDefaultLogin = (e: React.FormEvent) => {

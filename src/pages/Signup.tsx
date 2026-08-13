@@ -142,6 +142,7 @@ export default function Signup() {
                 >
                   <option value="docente">Docente / Professor</option>
                   <option value="gestao">Gestão / Administrativo</option>
+                  <option value="secretaria">Secretaria / Funcionário</option>
                 </select>
               </div>
             </div>

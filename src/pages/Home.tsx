@@ -189,8 +189,8 @@ export default function Home() {
             <p className="text-slate-400 text-lg">Acesse sua área restrita para gerenciar suas atividades acadêmicas e administrativas.</p>
           </div>
 
-          <div className="grid md:grid-cols-3 gap-8">
-            {[
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+            {([
               {
                 title: "Portal do Aluno",
                 desc: "Notas, faltas, materiais e cronograma de estudos.",
@@ -198,7 +198,7 @@ export default function Home() {
                 path: "/estudante",
                 color: "from-blue-600 to-primary",
                 shadow: "shadow-blue-500/20",
-                status: "Em Breve"
+                active: true
               },
               {
                 title: "Portal do Docente",
@@ -217,8 +217,17 @@ export default function Home() {
                 color: "from-slate-700 to-slate-800",
                 shadow: "shadow-slate-500/20",
                 active: true
+              },
+              {
+                title: "Secretaria Escolar",
+                desc: "Gerenciamento da secretaria escoalar.",
+                icon: School,
+                path: "/secretaria",
+                color: "from-indigo-600 to-indigo-850",
+                shadow: "shadow-indigo-500/20",
+                active: true
               }
-            ].map((portal, idx) => (
+            ] as { title: string; desc: string; icon: any; path: string; color: string; shadow: string; active: boolean; status?: string }[]).map((portal, idx) => (
               <motion.div
                 key={idx}
                 whileHover={portal.active ? { y: -10 } : {}}

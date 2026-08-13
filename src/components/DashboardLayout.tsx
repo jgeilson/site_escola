@@ -18,7 +18,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 interface DashboardLayoutProps {
   children: ReactNode;
-  role?: 'estudante' | 'docente' | 'gestao';
+  role?: 'estudante' | 'docente' | 'gestao' | 'secretaria';
   userName?: string;
   userMeta?: string;
 }
@@ -37,11 +37,13 @@ export default function DashboardLayout({
   const storedUser = JSON.parse(sessionStorage.getItem('user') || '{}');
   const displayUserName = userName || storedUser.name || (
     role === 'gestao' ? 'Gestor' : 
+    role === 'secretaria' ? 'Secretária' :
     role === 'docente' ? 'Docente' : 
     'Estudante'
   );
   const displayUserMeta = userMeta || storedUser.meta || (
     role === 'gestao' ? 'Gestão Administrativa' : 
+    role === 'secretaria' ? 'Secretaria Escolar' :
     role === 'docente' ? 'Corpo Docente' : 
     'Área do Aluno'
   );
@@ -73,10 +75,16 @@ export default function DashboardLayout({
     { name: 'Relatório de Ocorrências', path: '/dashboard/gestao/relatorio-ocorrencias', icon: FileText },
   ];
 
+  const secretariaMenu = [
+    { name: 'Frequência', path: '/dashboard/secretaria/frequencia', icon: Calendar },
+    { name: 'Boletins Escolares', path: '/dashboard/secretaria/boletins', icon: FileText },
+  ];
+
   const menus = {
     estudante: studentMenu,
     docente: teacherMenu,
     gestao: managementMenu,
+    secretaria: secretariaMenu,
   };
 
   const menuItems = menus[role];
@@ -85,12 +93,14 @@ export default function DashboardLayout({
     estudante: 'bg-primary',
     docente: 'bg-emerald-600',
     gestao: 'bg-slate-800',
+    secretaria: 'bg-indigo-600',
   };
 
   const portalNames = {
     estudante: 'Portal Aluno',
     docente: 'Portal Docente',
     gestao: 'Portal Gestão',
+    secretaria: 'Portal Secretaria',
   };
 
   const SidebarContent = () => (
@@ -200,11 +210,7 @@ export default function DashboardLayout({
             </h2>
           </div>
           <div className="flex items-center gap-4">
-            <button className="size-10 rounded-xl bg-slate-50 flex items-center justify-center text-slate-400 hover:text-primary transition-colors relative">
-              <Bell size={20} />
-              <span className="absolute top-2 right-2 size-2 bg-red-500 rounded-full border-2 border-white"></span>
-            </button>
-            <div className="flex items-center gap-3 pl-4 border-l border-slate-100">
+            <div className="flex items-center gap-3">
               <div className="text-right">
                 <p className="text-sm font-black text-slate-900">{displayUserName}</p>
                 <p className="text-[10px] font-bold text-slate-400 uppercase">{displayUserMeta}</p>

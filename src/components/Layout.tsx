@@ -20,9 +20,10 @@ export default function Layout({ children }: LayoutProps) {
   ];
 
   const portalLinks = [
-    { name: 'Área do Estudante', path: '/estudante', color: 'bg-primary', status: 'Em Breve' },
+    { name: 'Área do Estudante', path: '/estudante', color: 'bg-primary', status: 'Ativo' },
     { name: 'Área do Docente', path: '/docente', color: 'bg-emerald-600', status: 'Ativo' },
     { name: 'Gestão Administrativa', path: '/gestao', color: 'bg-slate-800', status: 'Ativo' },
+    { name: 'Secretaria Escolar', path: '/secretaria', color: 'bg-indigo-600', status: 'Ativo' },
   ];
 
   return (
