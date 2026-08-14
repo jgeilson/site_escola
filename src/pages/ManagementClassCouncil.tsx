@@ -12,7 +12,8 @@ import {
   TrendingDown,
   Filter,
   X,
-  Target
+  Target,
+  AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import jsPDF from 'jspdf';
@@ -41,10 +42,19 @@ export default function ManagementClassCouncil() {
   const [loading, setLoading] = useState(false);
   const [studentsLoading, setStudentsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'critical' | 'warning' | 'ok' | 'infrequente'>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'critical' | 'warning' | 'ok' | 'infrequente' | 'missing'>('all');
+  const [gradeFilter, setGradeFilter] = useState<'all' | 'low' | 'missing'>('all');
   const [filterSubject, setFilterSubject] = useState<string | null>(null);
   const [selectedBimester, setSelectedBimester] = useState<'all' | '1' | '2' | '3' | '4'>('all');
   const [showStats, setShowStats] = useState(false);
+
+  const checkIsMissing = (g: SubjectGrade, bim: string) => {
+    if (bim === 'all') {
+      return g.average === undefined || g.average === null || g.average < 0;
+    }
+    const raw = g[`b${bim}` as keyof SubjectGrade];
+    return raw === '-' || raw === null || raw === undefined || raw === '' || isNaN(parseFloat((raw || '').toString().replace(',', '.')));
+  };
 
   useEffect(() => {
     fetchClasses();
@@ -317,20 +327,34 @@ export default function ManagementClassCouncil() {
     doc.save(`Conselho_${selectedClass}_Bim${selectedBimester}.pdf`);
   };
 
+  const totalMissingGradesInClass = students.reduce((acc, s) => {
+    return acc + s.grades.filter(g => checkIsMissing(g, selectedBimester)).length;
+  }, 0);
+
+  const studentsWithMissingGradesCount = students.filter(s => 
+    s.grades.some(g => checkIsMissing(g, selectedBimester))
+  ).length;
+
   const filteredStudents = students.filter(s => {
     const matchesSearch = s.name.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus = filterStatus === 'all' || s.status === filterStatus;
+    const matchesStatus = filterStatus === 'all' || s.status === filterStatus || (filterStatus === 'missing' && s.grades.some(g => checkIsMissing(g, selectedBimester)));
+    
     const matchesSubject = !filterSubject || s.grades.some(g => {
       if (g.subject !== filterSubject) return false;
-      if (selectedBimester === 'all') return g.average >= 0 && g.average < 6;
-      const bKey = `b${selectedBimester}` as keyof SubjectGrade;
-      const raw = g[bKey];
-      if (raw === '-' || raw === null || raw === undefined) return false;
-      const val = parseFloat(raw.toString().replace(',', '.'));
-      return !isNaN(val) && val < 6;
+      if (gradeFilter === 'missing') return checkIsMissing(g, selectedBimester);
+      return true;
     });
+
+    const matchesGradeFilter = gradeFilter === 'all' || 
+      (gradeFilter === 'missing' && s.grades.some(g => checkIsMissing(g, selectedBimester))) ||
+      (gradeFilter === 'low' && s.grades.some(g => {
+        if (checkIsMissing(g, selectedBimester)) return false;
+        const raw = selectedBimester === 'all' ? g.average.toFixed(1) : (g[`b${selectedBimester}` as keyof SubjectGrade] || '0').toString();
+        const val = parseFloat(raw.replace(',', '.'));
+        return !isNaN(val) && val < 6;
+      }));
     
-    return matchesSearch && matchesStatus && matchesSubject;
+    return matchesSearch && matchesStatus && matchesSubject && matchesGradeFilter;
   });
 
   return (
@@ -340,41 +364,41 @@ export default function ManagementClassCouncil() {
         <p className="text-slate-500">Monitoramento pedagógico e suporte à decisão</p>
       </div>
 
-      <div className="grid lg:grid-cols-4 gap-8">
-        {/* Sidebar: Classes */}
-        <div className="lg:col-span-1 space-y-4">
-          <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm">
-            <h2 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 px-2">Turmas</h2>
-            <div className="space-y-1">
-              {loading && classes.length === 0 ? (
-                <div className="flex items-center justify-center py-8">
-                  <Loader2 className="animate-spin text-primary" size={24} />
-                </div>
-              ) : (
-                classes.map((cls) => (
-                  <button
-                    key={cls}
-                    onClick={() => handleClassSelect(cls)}
-                    className={`w-full flex items-center justify-between p-3 rounded-2xl text-left transition-all ${
-                      selectedClass === cls 
-                        ? 'bg-slate-800 text-white shadow-lg' 
-                        : 'hover:bg-slate-50 text-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <School size={18} />
-                      <span className="font-bold">{cls}</span>
-                    </div>
-                    <ChevronRight size={16} className={selectedClass === cls ? 'opacity-100' : 'opacity-0'} />
-                  </button>
-                ))
-              )}
-            </div>
+      <div className="space-y-6">
+        {/* Header Bar: Turmas Selection */}
+        <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center gap-3">
+          <div className="flex items-center gap-2 px-1 text-slate-500 shrink-0">
+            <School size={18} className="text-slate-600" />
+            <span className="text-xs font-black uppercase tracking-widest">Turmas:</span>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap flex-1">
+            {loading && classes.length === 0 ? (
+              <div className="flex items-center gap-2 py-1 px-3 text-slate-400 text-sm">
+                <Loader2 className="animate-spin text-primary" size={18} />
+                <span>Carregando turmas...</span>
+              </div>
+            ) : (
+              classes.map((cls) => (
+                <button
+                  key={cls}
+                  onClick={() => handleClassSelect(cls)}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-bold transition-all ${
+                    selectedClass === cls 
+                      ? 'bg-slate-800 text-white shadow-md shadow-slate-900/15 scale-[1.02]' 
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80'
+                  }`}
+                >
+                  <School size={15} className={selectedClass === cls ? 'text-white' : 'text-slate-400'} />
+                  <span>{cls}</span>
+                </button>
+              ))
+            )}
           </div>
         </div>
 
         {/* Main: Students List */}
-        <div className="lg:col-span-3">
+        <div className="w-full">
           <AnimatePresence mode="wait">
             {!selectedClass ? (
               <motion.div 
@@ -498,7 +522,7 @@ export default function ManagementClassCouncil() {
                                       <div key={area.name} className="group">
                                         <div className="flex items-center justify-between mb-1.5">
                                           <span className="text-[11px] font-bold text-slate-300 truncate">{area.name}</span>
-                                          <span className={`text-xs font-black ${parseFloat(area.avg) >= 6 ? 'text-emerald-400' : 'text-red-400'}`}>
+                                          <span className={`text-xs font-black ${parseFloat(area.avg) >= 6 ? 'text-emerald-400' : parseFloat(area.avg) >= 5 ? 'text-amber-400' : 'text-red-400'}`}>
                                             {area.avg}
                                           </span>
                                         </div>
@@ -506,7 +530,7 @@ export default function ManagementClassCouncil() {
                                           <motion.div 
                                             initial={{ width: 0 }}
                                             animate={{ width: `${(parseFloat(area.avg) / 10) * 100}%` }}
-                                            className={`h-full rounded-full ${parseFloat(area.avg) >= 6 ? 'bg-emerald-500' : 'bg-red-500'}`}
+                                            className={`h-full rounded-full ${parseFloat(area.avg) >= 6 ? 'bg-emerald-500' : parseFloat(area.avg) >= 5 ? 'bg-amber-500' : 'bg-red-500'}`}
                                           />
                                         </div>
                                         {area.deviation !== 0 && (
@@ -598,7 +622,7 @@ export default function ManagementClassCouncil() {
                     </AnimatePresence>
   
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-2 border border-slate-100 rounded-2xl shadow-sm relative z-20">
-                      <div className="flex items-center gap-6 overflow-x-auto no-scrollbar">
+                      <div className="flex flex-wrap items-center gap-4 overflow-x-auto no-scrollbar">
                         <div className="flex items-center">
                           <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-2 mr-4 shrink-0">BIMESTRE:</span>
                           <div className="flex items-center gap-1">
@@ -618,16 +642,18 @@ export default function ManagementClassCouncil() {
                           </div>
                         </div>
 
+
                       </div>
                       
-                      {(filterStatus !== 'all' || filterSubject || searchTerm) && (
+                      {(filterStatus !== 'all' || gradeFilter !== 'all' || filterSubject || searchTerm) && (
                         <button 
                           onClick={() => {
                             setFilterStatus('all');
+                            setGradeFilter('all');
                             setFilterSubject(null);
                             setSearchTerm('');
                           }}
-                          className="flex items-center justify-center gap-2 px-4 py-2 text-xs font-black text-red-500 bg-red-50 hover:bg-red-100 rounded-xl transition-colors border border-red-100"
+                          className="flex items-center justify-center gap-2 px-4 py-2 text-xs font-black text-red-500 bg-red-50 hover:bg-red-100 rounded-xl transition-colors border border-red-100 shrink-0"
                         >
                           <X size={14} />
                           Limpar Filtros
@@ -678,107 +704,149 @@ export default function ManagementClassCouncil() {
                   <div className="overflow-x-auto">
                     <table className="w-full text-left">
                       <thead>
-                        <tr className="bg-slate-50/80 backdrop-blur-md sticky top-0 z-10 text-slate-400 text-[10px] font-black uppercase tracking-widest border-b border-slate-100">
-                          <th className="px-6 py-5">Aluno</th>
-                          <th className="px-6 py-5">Situação</th>
-                          <th className="px-6 py-5">
-                            {filterStatus === 'all' 
-                              ? (selectedBimester === 'all' ? 'Todas as Disciplinas (Média)' : `Todas as Disciplinas (${selectedBimester}º BIM)`)
-                              : (selectedBimester === 'all' ? 'Disciplinas Críticas (Média < 6.0)' : `Disciplinas Críticas (${selectedBimester}º BIM < 6.0)`)
+                        <tr className="bg-slate-50/80 backdrop-blur-md sticky top-0 z-10 text-slate-400 text-xs font-black uppercase tracking-wider border-b border-slate-100">
+                          <th className="px-5 py-4.5 w-56 lg:w-64">Aluno</th>
+                          <th className="px-4 py-4.5 w-36 lg:w-40">Situação</th>
+                          <th className="px-5 py-4.5">
+                            {gradeFilter === 'missing' 
+                              ? 'Disciplinas com Nota Pendente (S/N)'
+                              : gradeFilter === 'low'
+                              ? 'Disciplinas Abaixo da Média (< 6.0)'
+                              : (selectedBimester === 'all' ? 'Todas as Disciplinas (Média)' : `Todas as Disciplinas (${selectedBimester}º BIM)`)
                             }
                           </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-50">
                         {filteredStudents.length > 0 ? (
-                          filteredStudents.map((student, idx) => (
-                            <tr key={idx} className="group hover:bg-slate-50/80 transition-all duration-200">
-                              <td className="px-6 py-5">
-                                <p className="font-black text-slate-800 text-sm group-hover:text-primary transition-colors">{student.name}</p>
-                                <div className="flex items-center gap-2 mt-0.5">
-                                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight">{selectedClass}</span>
-                                  <span className="text-slate-200">•</span>
-                                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight">{student.grades.length} disciplinas</span>
-                                </div>
-                              </td>
-                              <td className="px-6 py-5">
-                                {student.status === 'critical' ? (
-                                  <div className="flex flex-col gap-1">
-                                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 text-red-700 text-[10px] font-black uppercase tracking-wider border border-red-100 w-fit">
-                                      <div className="size-1.5 rounded-full bg-red-500 animate-pulse" />
-                                      Crítico
-                                    </span>
-                                    <p className="text-[9px] font-bold text-red-400 ml-1">{student.criticalCount} pendências</p>
-                                  </div>
-                                ) : student.status === 'warning' ? (
-                                  <div className="flex flex-col gap-1">
-                                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 text-[10px] font-black uppercase tracking-wider border border-amber-100 w-fit">
-                                      <div className="size-1.5 rounded-full bg-amber-500" />
-                                      Atenção
-                                    </span>
-                                    <p className="text-[9px] font-bold text-amber-400 ml-1">{student.criticalCount} pendências</p>
-                                  </div>
-                                ) : student.status === 'infrequente' ? (
-                                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 text-slate-600 text-[10px] font-black uppercase tracking-wider border border-slate-200 w-fit">
-                                    <div className="size-1.5 rounded-full bg-slate-400" />
-                                    Infrequente
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-[10px] font-black uppercase tracking-wider border border-emerald-100 w-fit">
-                                    <div className="size-1.5 rounded-full bg-emerald-500" />
-                                    Regular
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-6 py-5">
-                                <div className="flex flex-wrap gap-2">
-                                  {student.grades.filter(g => {
-                                    if (selectedBimester === 'all') {
-                                      return filterStatus === 'all' ? g.average >= 0 : (g.average >= 0 && g.average < 6);
-                                    } else {
-                                      const bKey = `b${selectedBimester}` as keyof SubjectGrade;
-                                      const raw = g[bKey];
-                                      if (raw === '-' || raw === null || raw === undefined) return false;
-                                      const val = parseFloat(raw.toString().replace(',', '.'));
-                                      return filterStatus === 'all' ? !isNaN(val) : (!isNaN(val) && val < 6);
-                                    }
-                                  }).map((g, i) => {
-                                    const displayedGrade = selectedBimester === 'all' 
-                                      ? g.average.toFixed(1) 
-                                      : (g[`b${selectedBimester}` as keyof SubjectGrade] || '0').toString().replace('.', ',');
-                                    
-                                    const valStr = displayedGrade.replace(',', '.');
-                                    const val = parseFloat(valStr);
-                                    const isCritical = val < 6;
+                          filteredStudents.map((student, idx) => {
+                            const studentMissingCount = student.grades.filter(g => checkIsMissing(g, selectedBimester)).length;
 
-                                    const pillBg = isCritical ? 'bg-red-50/50 hover:bg-red-50' : 'bg-slate-50/50 hover:bg-slate-50';
-                                    const pillText = isCritical ? 'text-red-600' : 'text-slate-600';
-                                    const pillBorder = isCritical ? 'border-red-100 group-hover:border-red-200' : 'border-slate-200 group-hover:border-slate-300';
-                                    const badgeBg = isCritical ? 'bg-red-500' : 'bg-slate-500';
-
-                                    return (
-                                      <motion.span 
-                                        whileHover={{ scale: 1.05 }}
-                                        key={i} 
-                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 ${pillBg} ${pillText} rounded-lg text-[10px] font-black border ${pillBorder} shadow-sm transition-colors cursor-default`}
-                                      >
-                                        {g.subject}
-                                        <span className={`${badgeBg} text-white px-1.5 py-0.5 rounded-md text-[9px]`}>
-                                          {displayedGrade}
-                                        </span>
-                                      </motion.span>
-                                    );
-                                  })}
-                                  {student.criticalCount === 0 && filterStatus !== 'all' && (
-                                    <div className="flex items-center gap-2 text-emerald-500">
-                                      <div className="size-1.5 rounded-full bg-emerald-500" />
-                                      <span className="text-[10px] font-black uppercase tracking-wider italic">Desempenho Pleno</span>
+                            return (
+                              <tr key={idx} className="group hover:bg-slate-50/80 transition-all duration-200">
+                                <td className="px-5 py-4 align-middle">
+                                  <p className="font-black text-slate-800 text-[15px] group-hover:text-primary transition-colors leading-snug">{student.name}</p>
+                                </td>
+                                <td className="px-4 py-4 align-middle">
+                                  {student.status === 'critical' ? (
+                                    <div className="flex flex-col gap-1">
+                                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 text-red-700 text-[11px] font-black uppercase tracking-wider border border-red-100 w-fit">
+                                        <div className="size-1.5 rounded-full bg-red-500 animate-pulse" />
+                                        Crítico
+                                      </span>
+                                      <p className="text-[10px] font-bold text-red-400 ml-1">{student.criticalCount} pendências</p>
                                     </div>
+                                  ) : student.status === 'warning' ? (
+                                    <div className="flex flex-col gap-1">
+                                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 text-[11px] font-black uppercase tracking-wider border border-amber-100 w-fit">
+                                        <div className="size-1.5 rounded-full bg-amber-500" />
+                                        Atenção
+                                      </span>
+                                      <p className="text-[10px] font-bold text-amber-400 ml-1">{student.criticalCount} pendências</p>
+                                    </div>
+                                  ) : student.status === 'infrequente' ? (
+                                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 text-slate-600 text-[11px] font-black uppercase tracking-wider border border-slate-200 w-fit">
+                                      <div className="size-1.5 rounded-full bg-slate-400" />
+                                      Infrequente
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-[11px] font-black uppercase tracking-wider border border-emerald-100 w-fit">
+                                      <div className="size-1.5 rounded-full bg-emerald-500" />
+                                      Regular
+                                    </span>
                                   )}
-                                </div>
-                              </td>
-                            </tr>
-                          ))
+                                </td>
+                                <td className="px-4 py-4 align-middle">
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 w-full">
+                                    {student.grades.filter(g => {
+                                      if (filterSubject && g.subject !== filterSubject) return false;
+                                      const isMissing = checkIsMissing(g, selectedBimester);
+                                      
+                                      if (gradeFilter === 'missing') return isMissing;
+                                      if (gradeFilter === 'low') {
+                                        if (isMissing) return false;
+                                        const raw = selectedBimester === 'all' ? g.average.toFixed(1) : (g[`b${selectedBimester}` as keyof SubjectGrade] || '0').toString();
+                                        const val = parseFloat(raw.replace(',', '.'));
+                                        return !isNaN(val) && val < 6;
+                                      }
+
+                                      if (filterStatus === 'all') return true;
+                                      if (filterStatus === 'critical' || filterStatus === 'warning') {
+                                        if (isMissing) return true;
+                                        const raw = selectedBimester === 'all' ? g.average.toFixed(1) : (g[`b${selectedBimester}` as keyof SubjectGrade] || '0').toString();
+                                        const val = parseFloat(raw.replace(',', '.'));
+                                        return !isNaN(val) && val < 6;
+                                      }
+                                      return true;
+                                    }).map((g, i) => {
+                                      const isMissing = checkIsMissing(g, selectedBimester);
+
+                                      if (isMissing) {
+                                        return (
+                                          <motion.div 
+                                            whileHover={{ scale: 1.02 }}
+                                            key={i} 
+                                            title={`Sem lançamento de nota em ${g.subject}`}
+                                            className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-900 hover:bg-black text-slate-100 rounded-xl border border-slate-800 shadow-sm transition-colors cursor-default"
+                                          >
+                                            <span className="font-extrabold text-[13px] text-slate-200 whitespace-nowrap tracking-wide" title={g.subject}>{g.subject}</span>
+                                            <span className="bg-amber-400 text-slate-950 px-2 py-0.5 rounded-lg text-xs font-black shrink-0">
+                                              S/N
+                                            </span>
+                                          </motion.div>
+                                        );
+                                      }
+
+                                      const displayedGrade = selectedBimester === 'all' 
+                                        ? g.average.toFixed(1) 
+                                        : (g[`b${selectedBimester}` as keyof SubjectGrade] || '0').toString().replace('.', ',');
+                                      
+                                      const valStr = displayedGrade.replace(',', '.');
+                                      const val = parseFloat(valStr);
+                                      const isRed = !isNaN(val) && val < 5;
+                                      const isYellow = !isNaN(val) && val >= 5 && val < 6;
+
+                                      let pillBg = 'bg-slate-50/90 hover:bg-slate-100';
+                                      let pillText = 'text-slate-700';
+                                      let pillBorder = 'border-slate-200';
+                                      let badgeBg = 'bg-slate-700';
+
+                                      if (isRed) {
+                                        pillBg = 'bg-red-50 hover:bg-red-100/80';
+                                        pillText = 'text-red-700';
+                                        pillBorder = 'border-red-200';
+                                        badgeBg = 'bg-red-500';
+                                      } else if (isYellow) {
+                                        pillBg = 'bg-amber-50 hover:bg-amber-100/80';
+                                        pillText = 'text-amber-700';
+                                        pillBorder = 'border-amber-200';
+                                        badgeBg = 'bg-amber-500';
+                                      }
+
+                                      return (
+                                        <motion.div 
+                                          whileHover={{ scale: 1.02 }}
+                                          key={i} 
+                                          className={`flex items-center justify-between gap-2 px-3 py-2 ${pillBg} ${pillText} rounded-xl border ${pillBorder} shadow-sm transition-colors cursor-default`}
+                                        >
+                                          <span className="font-extrabold text-[13px] whitespace-nowrap tracking-wide" title={g.subject}>{g.subject}</span>
+                                          <span className={`${badgeBg} text-white px-2 py-0.5 rounded-lg text-xs font-black shrink-0`}>
+                                            {displayedGrade}
+                                          </span>
+                                        </motion.div>
+                                      );
+                                    })}
+                                    {student.criticalCount === 0 && studentMissingCount === 0 && filterStatus !== 'all' && (
+                                      <div className="col-span-full flex items-center gap-2 text-emerald-500 py-1.5">
+                                        <div className="size-2 rounded-full bg-emerald-500" />
+                                        <span className="text-xs font-black uppercase tracking-wider italic">Desempenho Pleno</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
                         ) : (
                           <tr>
                             <td colSpan={3} className="px-6 py-20 text-center">
