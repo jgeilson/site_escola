@@ -30,6 +30,8 @@ import ManagementAttendance from './pages/ManagementAttendance';
 import ManagementReports from './pages/ManagementReports';
 import ManagementReportCards from './pages/ManagementReportCards';
 import ManagementClassCouncil from './pages/ManagementClassCouncil';
+import ManagementSubstitutions from './pages/ManagementSubstitutions';
+import TeacherSubstitutions from './pages/TeacherSubstitutions';
 
 import SecretariaArea from './pages/SecretariaArea';
 import SecretariaAttendance from './pages/SecretariaAttendance';
@@ -86,6 +88,7 @@ export default function App() {
         {/* Teacher Dashboard Routes */}
         <Route path="/dashboard/docente" element={<ProtectedRoute role="docente"><TeacherDashboard /></ProtectedRoute>} />
         <Route path="/dashboard/docente/conselho" element={<ProtectedRoute role="docente"><TeacherClassCouncil /></ProtectedRoute>} />
+        <Route path="/dashboard/docente/substituicoes" element={<ProtectedRoute role="docente"><TeacherSubstitutions /></ProtectedRoute>} />
         <Route path="/dashboard/docente/ocorrencias" element={<ProtectedRoute role="docente"><TeacherOccurrences /></ProtectedRoute>} />
         <Route path="/dashboard/docente/frequencia" element={<ProtectedRoute role="docente"><TeacherAttendance /></ProtectedRoute>} />
         <Route path="/dashboard/docente/boletins" element={<ProtectedRoute role="docente"><TeacherReportCards /></ProtectedRoute>} />
@@ -93,6 +96,7 @@ export default function App() {
 
         {/* Management Dashboard Routes */}
         <Route path="/dashboard/gestao" element={<ProtectedRoute role="gestao"><ManagementDashboard /></ProtectedRoute>} />
+        <Route path="/dashboard/gestao/substituicoes" element={<ProtectedRoute role="gestao"><ManagementSubstitutions /></ProtectedRoute>} />
         <Route path="/dashboard/gestao/ocorrencias" element={<ProtectedRoute role="gestao"><ManagementOccurrences /></ProtectedRoute>} />
         <Route path="/dashboard/gestao/frequencia" element={<ProtectedRoute role="gestao"><ManagementAttendance /></ProtectedRoute>} />
         <Route path="/dashboard/gestao/boletins" element={<ProtectedRoute role="gestao"><ManagementReportCards /></ProtectedRoute>} />

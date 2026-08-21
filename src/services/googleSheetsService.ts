@@ -18,8 +18,8 @@ export class GoogleSheetsService {
   public getAuth() {
     if (this._auth) return this._auth;
 
-    let email = (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '').trim().replace(/^["']|["']$/g, '');
-    let key = (process.env.GOOGLE_PRIVATE_KEY || '').trim();
+    let email = (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || process.env.GOOGLE_CLIENT_EMAIL || '').trim().replace(/^["']|["']$/g, '');
+    let key = (process.env.GOOGLE_PRIVATE_KEY || process.env.GOOGLE_CREDENTIALS_JSON || '').trim();
     
     // 1. Remove surrounding quotes (common when pasting from some editors)
     key = key.replace(/^["']|["']$/g, '');

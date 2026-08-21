@@ -12,7 +12,8 @@ import {
   Menu,
   X,
   ChevronRight,
-  School
+  School,
+  UserCheck
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
@@ -59,6 +60,7 @@ export default function DashboardLayout({
   const teacherMenu = [
     { name: 'Painel Geral', path: '/dashboard/docente', icon: LayoutDashboard },
     { name: 'Conselho de Classe', path: '/dashboard/docente/conselho', icon: School },
+    { name: 'Substituções', path: '/dashboard/docente/substituicoes', icon: UserCheck },
     { name: 'Boletins Escolares', path: '/dashboard/docente/boletins', icon: FileText },
     { name: 'Diário de Freq.', path: '/dashboard/docente/frequencia', icon: Calendar },
     { name: 'Est. de Frequência', path: '/dashboard/docente/estatisticas', icon: FileText },
@@ -68,6 +70,7 @@ export default function DashboardLayout({
   const managementMenu = [
     { name: 'Painel Geral', path: '/dashboard/gestao', icon: LayoutDashboard },
     { name: 'Conselho de Classe', path: '/dashboard/gestao/conselho', icon: School },
+    { name: 'Substituções', path: '/dashboard/gestao/substituicoes', icon: UserCheck },
     { name: 'Frequência', path: '/dashboard/gestao/frequencia', icon: Calendar },
     { name: 'Boletins Escolares', path: '/dashboard/gestao/boletins', icon: FileText },
     { name: 'Estatísticas', path: '/dashboard/gestao/relatorios', icon: FileText },

@@ -1,5 +1,7 @@
 import dotenv from 'dotenv';
 dotenv.config();
+import { GoogleGenAI } from '@google/genai';
+import { google } from 'googleapis';
 
 console.log('Server starting... GEMINI_API_KEY exists:', !!(process.env.GEMINI_API_KEY || process.env.MY_GEMINI_API_KEY));
 
@@ -1246,6 +1248,301 @@ app.get('/api/management/class/grades/:className', async (req, res) => {
   } catch (error: any) {
     console.error('Fetch class grades error:', error);
     res.status(500).json({ error: error.message });
+  }
+});
+
+// Substitution AI Assistant Endpoints
+app.post("/api/gemini/suggest", async (req, res) => {
+  try {
+    const { absentTeacher, subject, classGroup, period, availableCandidates, date, reason } = req.body;
+    const apiKey = process.env.MY_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.status(200).json({
+        success: false,
+        fallback: true,
+        message: "Chave de API Gemini não configurada no servidor. Usando heurística interna do sistema.",
+      });
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+    const prompt = `Você é um Coordenador Pedagógico e especialista em gestão de horários e substituição de professores em escolas de Educação Básica (Brasil).
+Analise os dados abaixo e forneça uma recomendação pedagógica estruturada para a substituição:
+
+Dados da Falta:
+- Professor Ausente: ${absentTeacher?.name || "Não informado"}
+- Disciplina: ${subject}
+- Turma: ${classGroup}
+- Horário/Aula: ${period}
+- Data: ${date}
+- Motivo: ${reason || "Ausência justificada"}
+
+Candidatos Disponíveis (com janela livre no horário):
+${JSON.stringify(availableCandidates, null, 2)}
+
+Por favor, responda com uma análise concisa em formato JSON com a seguinte estrutura:
+{
+  "recommendedTeacherId": "id do professor mais adequado",
+  "recommendedTeacherName": "nome do professor recomendado",
+  "pedagogicalReasoning": "Justificativa pedagógica em 2-3 frases (ex: continuidade do conteúdo, afinidade curricular ou equilíbrio de carga)",
+  "suggestedActivity": "Sugestão prática de atividade de 50 minutos para a turma caso o professor ausente não tenha deixado planejamento pronto",
+  "whatsappMessage": "Mensagem educada e pronta para enviar ao professor substituto pelo WhatsApp com data, aula, turma e orientações"
+}
+Retorne apenas o objeto JSON válido, sem blocos markdown adicionais.`;
+
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+      },
+    });
+
+    const text = response.text || "{}";
+    try {
+      const parsed = JSON.parse(text);
+      return res.json({ success: true, data: parsed });
+    } catch {
+      return res.json({
+        success: true,
+        data: {
+          pedagogicalReasoning: text,
+        },
+      });
+    }
+  } catch (error: any) {
+    console.error("Erro na API Gemini:", error);
+    return res.status(200).json({
+      success: true,
+      fallback: true,
+      data: {
+        pedagogicalReasoning: "Utilizando recomendação padrão por disponibilidade de horário.",
+        suggestedActivity: "Revisão dos conteúdos abordados recentemente na disciplina e resolução de exercícios em grupo.",
+        whatsappMessage: `Olá! Precisamos da sua colaboração para uma substituição de aula. Poderia nos apoiar?`
+      }
+    });
+  }
+});
+
+app.post("/api/gemini/emergency-plan", async (req, res) => {
+  try {
+    const { subject, classGroup, topic, durationMinutes } = req.body;
+    const apiKey = process.env.MY_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.status(200).json({
+        success: false,
+        fallback: true,
+        message: "Chave Gemini não disponível. Exibindo plano base de emergência.",
+        data: {
+          title: `Plano Prático de Emergência - ${subject || "Geral"}`,
+          objective: "Garantir o engajamento produtivo e pedagógico dos alunos durante a aula vaga.",
+          materials: ["Lousa", "Caderno dos alunos"],
+          steps: [
+            "Introdução e acolhimento da turma (5 min)",
+            "Leitura orientada ou revisão de capítulo recente (20 min)",
+            "Exercícios práticos individuais ou em duplas (20 min)",
+            "Encerramento e recolhimento das atividades (5 min)"
+          ]
+        }
+      });
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+    const prompt = `Como Coordenador Pedagógico, elabore um plano de aula de emergência pronto para aplicação de 50 minutos na disciplina ${subject || "Geral"} para a turma ${classGroup || "Ensino Fundamental/Médio"}.
+Tópico/Tema principal (se houver): ${topic || "Revisão geral de fixação de conteúdos"}.
+
+Responda estritamente em JSON com esta estrutura:
+{
+  "title": "Título do plano",
+  "objective": "Objetivo pedagógico claro",
+  "materials": ["item 1", "item 2"],
+  "steps": ["Etapa 1 (10 min)", "Etapa 2 (25 min)", "Etapa 3 (15 min)"]
+}`;
+
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+      },
+    });
+
+    const text = response.text || "{}";
+    try {
+      const parsed = JSON.parse(text);
+      return res.json({ success: true, data: parsed });
+    } catch {
+      return res.json({
+        success: true,
+        data: {
+          title: `Atividade Orientada - ${subject || "Geral"}`,
+          objective: "Manter o ritmo de estudos através de exercícios dinâmicos.",
+          materials: ["Cadernos", "Livro didático"],
+          steps: ["Introdução ao tema", "Resolução de exercícios", "Debate e revisão final"]
+        }
+      });
+    }
+  } catch (error: any) {
+    console.error("Erro na API Gemini Emergency Plan:", error);
+    return res.status(200).json({
+      success: true,
+      fallback: true,
+      data: {
+        title: "Atividade de Emergência Padrão",
+        objective: "Manter os estudantes focados com atividades práticas de revisão.",
+        materials: ["Quadro e cadernos"],
+        steps: ["Apresentação das orientações", "Exercícios em duplas", "Discussão dos resultados"]
+      }
+    });
+  }
+});
+
+function getSheetsClient() {
+  try {
+    const auth = googleSheetsService.getAuth();
+    if (!auth) return null;
+    return google.sheets({ version: 'v4', auth });
+  } catch (err) {
+    console.error("Error getting sheets client:", err);
+    return null;
+  }
+}
+
+async function ensureSheetsExist(sheets: any, spreadsheetId: string, sheetNames: string[]) {
+  try {
+    const meta = await sheets.spreadsheets.get({ spreadsheetId });
+    const existingTitles = new Set(meta.data.sheets.map((s: any) => s.properties.title));
+    const requests = [];
+    for (const name of sheetNames) {
+      if (!existingTitles.has(name)) {
+        requests.push({
+          addSheet: {
+            properties: { title: name },
+          },
+        });
+      }
+    }
+    if (requests.length > 0) {
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId,
+        requestBody: { requests },
+      });
+    }
+  } catch (e) {
+    console.error("Erro ao verificar/criar abas na planilha:", e);
+  }
+}
+
+function serializeToRows(items: any[]): any[][] {
+  if (!items || !items.length) return [];
+  const headers = Array.from(new Set(items.flatMap((item) => (item && typeof item === "object") ? Object.keys(item) : [])));
+  if (!headers.length) return [];
+  const rows = items.map((item) =>
+    headers.map((header) => {
+      const val = item ? item[header] : undefined;
+      if (val === undefined || val === null) return "";
+      return typeof val === "object" ? JSON.stringify(val) : String(val);
+    })
+  );
+  return [headers, ...rows];
+}
+
+function deserializeFromRows(rows: any[][]): any[] {
+  if (!rows || rows.length <= 1) return [];
+  const headers = rows[0];
+  return rows.slice(1).map((row) => {
+    const obj: any = {};
+    headers.forEach((h: string, i: number) => {
+      let val = row[i];
+      if (val !== undefined && val !== "") {
+        if (typeof val === "string" && (val.startsWith("{") || val.startsWith("["))) {
+          try { val = JSON.parse(val); } catch {}
+        }
+        obj[h] = val;
+      }
+    });
+    return obj;
+  });
+}
+
+app.post("/api/sheets/load", async (req, res) => {
+  try {
+    const sheets = getSheetsClient();
+    const spreadsheetId = process.env.SUBSTITUICOES_SPREADSHEET_ID || process.env.SPREADSHEET_ID || "1TRLqtGadVinxgFJOAjOGWYPBPiU4OQd--ZV6KTitWkU";
+    if (!sheets || !spreadsheetId) {
+      return res.status(400).json({
+        success: false,
+        error: "Google Sheets não configurado.",
+      });
+    }
+    await ensureSheetsExist(sheets, spreadsheetId, ["Teachers", "Classes", "Substitutions", "Absences"]);
+    const readRange = async (range: string) => {
+      try {
+        const resp = await sheets.spreadsheets.values.get({
+          spreadsheetId,
+          range,
+        });
+        return resp.data.values || [];
+      } catch {
+        return [];
+      }
+    };
+    const teacherRows = await readRange("Teachers!A:Z");
+    const classRows = await readRange("Classes!A:Z");
+    const subRows = await readRange("Substitutions!A:Z");
+    const absenceRows = await readRange("Absences!A:Z");
+    return res.json({
+      success: true,
+      data: {
+        teachers: deserializeFromRows(teacherRows),
+        classes: deserializeFromRows(classRows),
+        substitutions: deserializeFromRows(subRows),
+        absences: deserializeFromRows(absenceRows),
+      },
+    });
+  } catch (error: any) {
+    console.error("Error loading from Google Sheets:", error);
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post("/api/sheets/sync", async (req, res) => {
+  try {
+    const sheets = getSheetsClient();
+    const spreadsheetId = process.env.SUBSTITUICOES_SPREADSHEET_ID || process.env.SPREADSHEET_ID || "1TRLqtGadVinxgFJOAjOGWYPBPiU4OQd--ZV6KTitWkU";
+    if (!sheets || !spreadsheetId) {
+      return res.status(400).json({
+        success: false,
+        error: "Google Sheets não configurado.",
+      });
+    }
+    const { teachers, classes, substitutions, absences } = req.body;
+    await ensureSheetsExist(sheets, spreadsheetId, ["Teachers", "Classes", "Substitutions", "Absences"]);
+    const updateSheet = async (sheetName: string, items: any[]) => {
+      const rows = serializeToRows(items);
+      await sheets.spreadsheets.values.clear({
+        spreadsheetId,
+        range: `${sheetName}!A:Z`,
+      });
+      if (rows.length > 0) {
+        await sheets.spreadsheets.values.update({
+          spreadsheetId,
+          range: `${sheetName}!A1`,
+          valueInputOption: "RAW",
+          requestBody: { values: rows },
+        });
+      }
+    };
+    await updateSheet("Teachers", teachers);
+    await updateSheet("Classes", classes);
+    await updateSheet("Substitutions", substitutions);
+    await updateSheet("Absences", absences);
+    return res.json({
+      success: true,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error: any) {
+    console.error("Error syncing to Google Sheets:", error);
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 
