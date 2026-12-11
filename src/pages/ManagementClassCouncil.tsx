@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import DashboardLayout from '../components/DashboardLayout';
 import { 
   School, 
@@ -25,36 +25,306 @@ interface SubjectGrade {
   b2: string;
   b3: string;
   b4: string;
+  finalExam?: string;
   average: number;
+  annualAverage?: number;
+  finalAverage?: number | null;
+  validBimesters?: number;
+  gradesSum?: number;
+  isPartial?: boolean;
 }
 
-interface StudentCouncilData {
+interface RawStudentCouncilData {
   name: string;
   grades: SubjectGrade[];
-  criticalCount: number;
-  status: 'critical' | 'warning' | 'ok' | 'infrequente';
 }
+
+type CouncilStatus =
+  | 'critical'
+  | 'warning'
+  | 'ok'
+  | 'infrequente'
+  | 'deliberation'
+  | 'partial_progression'
+  | 'retention';
+
+interface StudentCouncilData extends RawStudentCouncilData {
+  criticalCount: number;
+  incompleteCount: number;
+  status: CouncilStatus;
+}
+
+type AverageMode = 'annual' | 'final';
+
+const parseBimesterValue = (raw: string | undefined | null): number => {
+  if (raw === '-' || raw === null || raw === undefined || raw === '') return NaN;
+  const parsed = parseFloat(raw.toString().replace(',', '.'));
+  return !isNaN(parsed) && parsed >= 0 ? parsed : NaN;
+};
+
+const computeAnnualTargetInfo = (g: SubjectGrade) => {
+  const rawList = [g.b1, g.b2, g.b3, g.b4];
+  const bVals = rawList.map((raw) => parseBimesterValue(raw));
+  const validVals = bVals.filter((v) => !isNaN(v));
+  const validCount = validVals.length;
+  const missingCount = 4 - validCount;
+  const sum = validVals.reduce((a, b) => a + b, 0);
+  const annualAvg = validCount > 0 ? parseFloat((sum / 4).toFixed(1)) : -1;
+  const launchedAvg = validCount > 0 ? parseFloat((sum / validCount).toFixed(1)) : -1;
+  const neededFor24 = parseFloat(Math.max(0, 24 - sum).toFixed(1));
+  const rawNeededFinal = validCount > 0 && annualAvg < 6 ? Math.max(0, (5 - annualAvg * 0.6) / 0.4) : 0;
+  const neededFinal =
+    validCount > 0 && annualAvg < 6
+      ? parseFloat((Math.ceil((rawNeededFinal - 1e-9) * 10) / 10).toFixed(1))
+      : 0;
+  const finalExamVal = parseBimesterValue(g.finalExam);
+  const hasFinalExam = validCount === 4 && annualAvg < 6 && !isNaN(finalExamVal);
+  const finalAverage = hasFinalExam
+    ? parseFloat((annualAvg * 0.6 + finalExamVal * 0.4).toFixed(1))
+    : null;
+
+  let statusText = '';
+  let tone: 'emerald' | 'amber' | 'red' | 'slate' = 'slate';
+
+  if (validCount === 0) {
+    statusText = 'Sem notas lançadas';
+    tone = 'slate';
+  } else if (validCount === 4) {
+    if (annualAvg >= 6) {
+      statusText = 'Média atingida';
+      tone = 'emerald';
+    } else if (hasFinalExam && finalAverage !== null) {
+      if (finalAverage >= 5) {
+        statusText = 'Aprovado na Final';
+        tone = 'emerald';
+      } else {
+        statusText = 'Retido na Final';
+        tone = 'red';
+      }
+    } else if (neededFinal <= 10) {
+      statusText = `Final: precisa de ${neededFinal.toFixed(1).replace('.', ',')}`;
+      tone = 'amber';
+    } else {
+      statusText = `Final: inviável (${neededFinal.toFixed(1).replace('.', ',')})`;
+      tone = 'red';
+    }
+  } else if (missingCount === 1) {
+    if (neededFor24 <= 0) {
+      statusText = 'Garantida (≥ 24 pts)';
+      tone = 'emerald';
+    } else if (neededFor24 <= 10) {
+      statusText = `Precisa de ${neededFor24.toFixed(1).replace('.', ',')} no aberto`;
+      tone = 'amber';
+    } else {
+      statusText = 'Vai p/ Final (> 10,0)';
+      tone = 'red';
+    }
+  } else {
+    const maxPossible = missingCount * 10;
+    if (neededFor24 <= 0) {
+      statusText = 'Garantida (≥ 24 pts)';
+      tone = 'emerald';
+    } else if (neededFor24 > maxPossible) {
+      statusText = 'Vai p/ Final (máx. < 24)';
+      tone = 'red';
+    } else {
+      const avgPerMissing = (neededFor24 / missingCount).toFixed(1).replace('.', ',');
+      statusText = `Faltam ${neededFor24.toFixed(1).replace('.', ',')} pts (${avgPerMissing}/bim)`;
+      tone = 'amber';
+    }
+  }
+
+  return {
+    rawList,
+    bVals,
+    validCount,
+    missingCount,
+    sum: parseFloat(sum.toFixed(1)),
+    annualAvg,
+    launchedAvg,
+    neededFor24,
+    neededFinal,
+    finalExamVal,
+    hasFinalExam,
+    finalAverage,
+    statusText,
+    tone
+  };
+};
 
 export default function ManagementClassCouncil() {
   const [classes, setClasses] = useState<string[]>([]);
   const [selectedClass, setSelectedClass] = useState<string>('');
-  const [students, setStudents] = useState<StudentCouncilData[]>([]);
+  const [rawStudents, setRawStudents] = useState<RawStudentCouncilData[]>([]);
   const [loading, setLoading] = useState(false);
   const [studentsLoading, setStudentsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'critical' | 'warning' | 'ok' | 'infrequente' | 'missing'>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | CouncilStatus | 'missing'>('all');
   const [gradeFilter, setGradeFilter] = useState<'all' | 'low' | 'missing'>('all');
   const [filterSubject, setFilterSubject] = useState<string | null>(null);
   const [selectedBimester, setSelectedBimester] = useState<'all' | '1' | '2' | '3' | '4'>('all');
+  const [averageMode, setAverageMode] = useState<AverageMode>('annual');
+  const [deliberationDecisions, setDeliberationDecisions] = useState<Record<string, 'promover' | 'prog_parcial'>>({});
   const [showStats, setShowStats] = useState(false);
+  const [detailModal, setDetailModal] = useState<{
+    studentName: string;
+    focusedSubject?: string;
+  } | null>(null);
+  const [simulatedFinalGrade, setSimulatedFinalGrade] = useState('');
+
+  const isAnnualMode = selectedBimester === 'all';
+
+  useEffect(() => {
+    setSimulatedFinalGrade('');
+  }, [detailModal?.studentName, detailModal?.focusedSubject]);
+
+  useEffect(() => {
+    if (!detailModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDetailModal(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detailModal]);
+
+  const computeSubjectDisplay = (
+    g: SubjectGrade,
+    bim: string = selectedBimester,
+    mode: AverageMode = averageMode
+  ) => {
+    if (bim !== 'all') {
+      const raw = g[`b${bim}` as keyof SubjectGrade] as string;
+      const val = parseBimesterValue(raw);
+      if (isNaN(val)) {
+        return {
+          isMissing: true,
+          hasAnyLaunched: false,
+          value: -1,
+          display: 'S/N',
+          missingBadge: 'S/N',
+          isBelowAverage: false,
+          usedFinal: false
+        };
+      }
+      return {
+        isMissing: false,
+        hasAnyLaunched: true,
+        value: val,
+        display: raw.toString().replace('.', ','),
+        missingBadge: 'S/N',
+        isBelowAverage: val >= 0 && val < 6,
+        usedFinal: false
+      };
+    }
+
+    const bVals = [1, 2, 3, 4].map((b) =>
+      parseBimesterValue(g[`b${b}` as keyof SubjectGrade] as string)
+    );
+    const allValid = bVals.filter((v) => !isNaN(v));
+
+    if (allValid.length === 0) {
+      return {
+        isMissing: true,
+        hasAnyLaunched: false,
+        value: -1,
+        display: 'S/N',
+        missingBadge: 'S/N',
+        isBelowAverage: false,
+        usedFinal: false
+      };
+    }
+
+    // Annual / Final Mode: compute /4 when at least 1 grade exists (0.0 counts as valid),
+    // use dark missing-style card whenever any of the 4 bimesters is unfilled,
+    // and in Final Mode apply Column G Final Exam when all 4 bimesters exist and annual avg < 6.0
+    const sumAll = allValid.reduce((a, b) => a + b, 0);
+    const val = parseFloat((sumAll / 4).toFixed(1));
+    const isIncomplete = allValid.length < 4;
+    const finalExamVal = parseBimesterValue(g.finalExam);
+
+    if (mode === 'final' && !isIncomplete && val < 6 && !isNaN(finalExamVal)) {
+      const finalVal = parseFloat((val * 0.6 + finalExamVal * 0.4).toFixed(1));
+      return {
+        isMissing: false,
+        hasAnyLaunched: true,
+        value: finalVal,
+        display: finalVal.toFixed(1),
+        missingBadge: finalVal.toFixed(1),
+        isBelowAverage: finalVal < 5,
+        usedFinal: true
+      };
+    }
+
+    return {
+      isMissing: isIncomplete,
+      hasAnyLaunched: true,
+      value: val,
+      display: val.toFixed(1),
+      missingBadge: val.toFixed(1),
+      isBelowAverage: val >= 0 && val < 6,
+      usedFinal: false
+    };
+  };
 
   const checkIsMissing = (g: SubjectGrade, bim: string) => {
-    if (bim === 'all') {
-      return g.average === undefined || g.average === null || g.average < 0;
-    }
-    const raw = g[`b${bim}` as keyof SubjectGrade];
-    return raw === '-' || raw === null || raw === undefined || raw === '' || isNaN(parseFloat((raw || '').toString().replace(',', '.')));
+    return computeSubjectDisplay(g, bim, averageMode).isMissing;
   };
+
+  useEffect(() => {
+    setFilterStatus('all');
+  }, [isAnnualMode]);
+
+  const students: StudentCouncilData[] = useMemo(() => {
+    return rawStudents.map((s) => {
+      let criticalCount = 0;
+      let incompleteCount = 0;
+      let hasAnyGrade = false;
+
+      s.grades.forEach((g) => {
+        const info = computeSubjectDisplay(g, selectedBimester, averageMode);
+        if (info.hasAnyLaunched) {
+          hasAnyGrade = true;
+          if (info.isMissing) {
+            incompleteCount++;
+          }
+        }
+        if (info.isBelowAverage) {
+          criticalCount++;
+        }
+      });
+
+      let status: CouncilStatus = 'ok';
+      if (isAnnualMode) {
+        if (!hasAnyGrade || criticalCount > 3) {
+          status = 'retention';
+        } else if (criticalCount === 1) {
+          status = 'deliberation';
+        } else if (criticalCount === 2 || criticalCount === 3) {
+          status = 'partial_progression';
+        }
+      } else {
+        if (!hasAnyGrade) {
+          status = 'infrequente';
+        } else if (criticalCount >= 3) {
+          status = 'critical';
+        } else if (criticalCount > 0) {
+          status = 'warning';
+        }
+      }
+
+      return {
+        ...s,
+        criticalCount,
+        incompleteCount,
+        status
+      };
+    });
+  }, [rawStudents, selectedBimester, averageMode, isAnnualMode]);
+
+  const modalStudent = useMemo(
+    () => (detailModal ? students.find((s) => s.name === detailModal.studentName) || null : null),
+    [detailModal, students]
+  );
 
   useEffect(() => {
     fetchClasses();
@@ -103,17 +373,9 @@ export default function ManagementClassCouncil() {
 
     students.forEach(student => {
       student.grades.forEach(g => {
-        let val = NaN;
-        if (selectedBimester === 'all') {
-          val = g.average;
-        } else {
-          const raw = g[`b${selectedBimester}` as keyof SubjectGrade];
-          if (raw !== '-' && raw !== null && raw !== undefined) {
-             val = parseFloat(raw.toString().replace(',', '.'));
-          }
-        }
-        
-        if (!isNaN(val) && val >= 0) {
+        const info = computeSubjectDisplay(g, selectedBimester, averageMode);
+        if (info.value >= 0) {
+          const val = info.value;
           totalGradesSum += val;
           totalGradesCount++;
 
@@ -123,7 +385,7 @@ export default function ManagementClassCouncil() {
             areaGrades[area].count++;
           }
 
-          if (val < 6) {
+          if (info.isBelowAverage) {
             subjectFailureCount[g.subject] = (subjectFailureCount[g.subject] || 0) + 1;
           }
         }
@@ -161,49 +423,10 @@ export default function ManagementClassCouncil() {
     };
   })();
 
-  useEffect(() => {
-    if (selectedClass) {
-      applyFiltersAndStatus();
-    }
-  }, [selectedBimester]);
-
-  const applyFiltersAndStatus = () => {
-    setStudents(prev => prev.map(s => {
-      let criticalCount = 0;
-      
-      if (selectedBimester === 'all') {
-        criticalCount = s.grades.filter((g: any) => g.average >= 0 && g.average < 6).length;
-      } else {
-        const bKey = `b${selectedBimester}` as keyof SubjectGrade;
-        criticalCount = s.grades.filter((g: any) => {
-          const raw = g[bKey];
-          if (raw === '-' || raw === null || raw === undefined) return false;
-          const val = parseFloat(raw.toString().replace(',', '.'));
-          return !isNaN(val) && val < 6;
-        }).length;
-      }
-
-      let status: 'critical' | 'warning' | 'ok' | 'infrequente' = 'ok';
-      
-      // Check if student has ANY valid grade (average >= 0)
-      const hasAnyGrade = s.grades.some((g: any) => g.average >= 0);
-      
-      if (!hasAnyGrade) {
-        status = 'infrequente';
-      } else if (criticalCount >= 3) {
-        status = 'critical';
-      } else if (criticalCount > 0) {
-        status = 'warning';
-      }
-      
-      return { ...s, criticalCount, status };
-    }));
-  };
-
   const fetchClasses = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/management/classes');
+      const res = await fetch('/api/management/classes?source=grades');
       const data = await res.json();
       if (Array.isArray(data)) {
         setClasses(data);
@@ -220,44 +443,14 @@ export default function ManagementClassCouncil() {
     try {
       const res = await fetch(`/api/management/class/grades/${encodeURIComponent(className)}`);
       const data = await res.json();
-      
-      const processedStudents = data.map((s: any) => {
-        let criticalCount = 0;
-        if (selectedBimester === 'all') {
-          criticalCount = s.grades.filter((g: any) => g.average >= 0 && g.average < 6).length;
-        } else {
-          const bKey = `b${selectedBimester}` as keyof SubjectGrade;
-          criticalCount = s.grades.filter((g: any) => {
-            const raw = g[bKey];
-            if (raw === '-' || raw === null || raw === undefined) return false;
-            const val = parseFloat(raw.toString().replace(',', '.'));
-            return !isNaN(val) && val < 6;
-          }).length;
-        }
-
-        let status: 'critical' | 'warning' | 'ok' | 'infrequente' = 'ok';
-        
-        // Check if student has ANY valid grade
-        const hasAnyGrade = s.grades.some((g: any) => g.average >= 0);
-        
-        if (!hasAnyGrade) {
-          status = 'infrequente';
-        } else if (criticalCount >= 3) {
-          status = 'critical';
-        } else if (criticalCount > 0) {
-          status = 'warning';
-        }
-        
-        return {
-          ...s,
-          criticalCount,
-          status
-        };
-      });
-
-      setStudents(processedStudents);
+      if (Array.isArray(data)) {
+        setRawStudents(data);
+      } else {
+        setRawStudents([]);
+      }
     } catch (err) {
       console.error('Error fetching class grades:', err);
+      setRawStudents([]);
     } finally {
       setStudentsLoading(false);
     }
@@ -279,30 +472,49 @@ export default function ManagementClassCouncil() {
     doc.setTextColor(30, 41, 59);
     doc.text('Ata de Conselho de Classe', 14, 22);
     
+    const periodLabel = selectedBimester === 'all'
+      ? (averageMode === 'annual' ? 'Média Anual' : 'Média Final')
+      : `${selectedBimester}º Bim`;
+
     doc.setFontSize(12);
     doc.setTextColor(100, 116, 139);
-    doc.text(`Turma: ${selectedClass} | Bimestre: ${selectedBimester === 'all' ? 'Todos (Média)' : selectedBimester + 'º Bim'}`, 14, 32);
+    doc.text(`Turma: ${selectedClass} | Período: ${periodLabel}`, 14, 32);
     doc.text(`Data: ${now}`, 14, 38);
 
     const tableData = students
       .filter(s => filterStatus === 'all' || s.status === filterStatus)
       .map(s => {
-        const criticalSubjects = selectedBimester === 'all' 
-          ? s.grades.filter(g => g.average >= 0 && g.average < 6).map(g => g.subject)
-          : s.grades.filter(g => {
-              const bKey = `b${selectedBimester}` as keyof SubjectGrade;
-              const raw = g[bKey];
-              if (raw === '-' || raw === null || raw === undefined) return false;
-              const val = parseFloat(raw.toString().replace(',', '.'));
-              return !isNaN(val) && val < 6;
-            }).map(g => g.subject);
+        const criticalSubjects = s.grades
+          .filter(g => computeSubjectDisplay(g, selectedBimester, averageMode).isBelowAverage)
+          .map(g => g.subject);
+
+        const decisionKey = `${selectedClass}::${s.name}`;
+        const decision = deliberationDecisions[decisionKey];
+
+        const statusLabel = isAnnualMode
+          ? (s.status === 'retention'
+              ? 'RETENÇÃO'
+              : s.status === 'partial_progression'
+                ? 'PROG. PARCIAL'
+                : s.status === 'deliberation'
+                  ? (decision === 'promover'
+                      ? 'PROMOVIDO (CONSELHO)'
+                      : decision === 'prog_parcial'
+                        ? 'PROG. PARCIAL (CONSELHO)'
+                        : 'DELIBERAÇÃO (1 DISC.)')
+                  : 'PROMOVIDO')
+          : (s.status === 'critical'
+              ? 'CRÍTICO'
+              : s.status === 'warning'
+                ? 'ATENÇÃO'
+                : s.status === 'infrequente'
+                  ? 'INFREQUENTE'
+                  : 'REGULAR');
 
         return [
           s.name,
           s.criticalCount.toString(),
-          s.status === 'critical' ? 'CRÍTICO' : 
-          s.status === 'warning' ? 'ATENÇÃO' : 
-          s.status === 'infrequente' ? 'INFREQUENTE' : 'REGULAR',
+          statusLabel,
           criticalSubjects.join(', ') || '-'
         ];
       });
@@ -315,10 +527,12 @@ export default function ManagementClassCouncil() {
       alternateRowStyles: { fillColor: [248, 250, 252] },
       didParseCell: (data) => {
         if (data.section === 'body' && data.column.index === 2) {
-          if (data.cell.text[0] === 'CRÍTICO') data.cell.styles.textColor = [239, 68, 68];
-          if (data.cell.text[0] === 'ATENÇÃO') data.cell.styles.textColor = [245, 158, 11];
-          if (data.cell.text[0] === 'REGULAR') data.cell.styles.textColor = [16, 185, 129];
-          if (data.cell.text[0] === 'INFREQUENTE') data.cell.styles.textColor = [100, 116, 139];
+          const text = data.cell.text[0] || '';
+          if (text === 'CRÍTICO' || text === 'RETENÇÃO') data.cell.styles.textColor = [239, 68, 68];
+          if (text === 'PROG. PARCIAL' || text === 'PROG. PARCIAL (CONSELHO)') data.cell.styles.textColor = [234, 88, 12];
+          if (text === 'ATENÇÃO' || text === 'DELIBERAÇÃO (1 DISC.)') data.cell.styles.textColor = [245, 158, 11];
+          if (text === 'REGULAR' || text === 'PROMOVIDO' || text === 'PROMOVIDO (CONSELHO)') data.cell.styles.textColor = [16, 185, 129];
+          if (text === 'INFREQUENTE') data.cell.styles.textColor = [100, 116, 139];
           data.cell.styles.fontStyle = 'bold';
         }
       }
@@ -347,12 +561,7 @@ export default function ManagementClassCouncil() {
 
     const matchesGradeFilter = gradeFilter === 'all' || 
       (gradeFilter === 'missing' && s.grades.some(g => checkIsMissing(g, selectedBimester))) ||
-      (gradeFilter === 'low' && s.grades.some(g => {
-        if (checkIsMissing(g, selectedBimester)) return false;
-        const raw = selectedBimester === 'all' ? g.average.toFixed(1) : (g[`b${selectedBimester}` as keyof SubjectGrade] || '0').toString();
-        const val = parseFloat(raw.replace(',', '.'));
-        return !isNaN(val) && val < 6;
-      }));
+      (gradeFilter === 'low' && s.grades.some(g => computeSubjectDisplay(g, selectedBimester, averageMode).isBelowAverage));
     
     return matchesSearch && matchesStatus && matchesSubject && matchesGradeFilter;
   });
@@ -438,21 +647,33 @@ export default function ManagementClassCouncil() {
                           className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-slate-800/20 outline-none"
                         />
                       </div>
-                      <div className="flex items-center bg-white border border-slate-200 rounded-xl p-1">
-                        {(['all', 'critical', 'warning', 'ok', 'infrequente'] as const).map((status) => (
+                      <div className="flex flex-wrap items-center bg-white border border-slate-200 rounded-xl p-1">
+                        {(isAnnualMode
+                          ? ([
+                              { id: 'all', label: 'Tudo' },
+                              { id: 'retention', label: 'Retenção' },
+                              { id: 'partial_progression', label: 'Prog. Parcial' },
+                              { id: 'deliberation', label: 'Deliberação' },
+                              { id: 'ok', label: 'Promovido' },
+                            ] as const)
+                          : ([
+                              { id: 'all', label: 'Tudo' },
+                              { id: 'critical', label: 'Crítico' },
+                              { id: 'warning', label: 'Atenção' },
+                              { id: 'ok', label: 'Regular' },
+                              { id: 'infrequente', label: 'Infrequente' },
+                            ] as const)
+                        ).map((item) => (
                           <button
-                            key={status}
-                            onClick={() => setFilterStatus(status)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize transition-all ${
-                              filterStatus === status 
+                            key={item.id}
+                            onClick={() => setFilterStatus(item.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                              filterStatus === item.id 
                                 ? 'bg-slate-100 text-slate-900' 
                                 : 'text-slate-400 hover:text-slate-600'
                             }`}
                           >
-                            {status === 'all' ? 'Tudo' : 
-                             status === 'critical' ? 'Crítico' : 
-                             status === 'warning' ? 'Atenção' : 
-                             status === 'infrequente' ? 'Infrequente' : 'Regular'}
+                            {item.label}
                           </button>
                         ))}
                       </div>
@@ -621,7 +842,7 @@ export default function ManagementClassCouncil() {
                       )}
                     </AnimatePresence>
   
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-2 border border-slate-100 rounded-2xl shadow-sm relative z-20">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-2 border border-slate-100 rounded-2xl shadow-sm relative z-20">
                       <div className="flex flex-wrap items-center gap-4 overflow-x-auto no-scrollbar">
                         <div className="flex items-center">
                           <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-2 mr-4 shrink-0">BIMESTRE:</span>
@@ -642,7 +863,30 @@ export default function ManagementClassCouncil() {
                           </div>
                         </div>
 
-
+                        {selectedBimester === 'all' && (
+                          <div className="flex items-center border-t sm:border-t-0 sm:border-l border-slate-100 pt-2 sm:pt-0 sm:pl-4">
+                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest mr-3 shrink-0">CÁLCULO:</span>
+                            <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl">
+                              {[
+                                { id: 'annual' as const, label: 'Anual' },
+                                { id: 'final' as const, label: 'Final' }
+                              ].map((mode) => (
+                                <button
+                                  key={mode.id}
+                                  type="button"
+                                  onClick={() => setAverageMode(mode.id)}
+                                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all shrink-0 ${
+                                    averageMode === mode.id
+                                      ? 'bg-white text-slate-900 shadow-sm'
+                                      : 'text-slate-400 hover:text-slate-700'
+                                  }`}
+                                >
+                                  {mode.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                       
                       {(filterStatus !== 'all' || gradeFilter !== 'all' || filterSubject || searchTerm) && (
@@ -680,24 +924,84 @@ export default function ManagementClassCouncil() {
                   )}
 
                 {/* Legend/Summary */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  {[
-                    { label: 'Críticos', count: students.filter(s => s.status === 'critical').length, color: 'red', icon: AlertTriangle },
-                    { label: 'Atenção', count: students.filter(s => s.status === 'warning').length, color: 'amber', icon: TrendingDown },
-                    { label: 'Regulares', count: students.filter(s => s.status === 'ok').length, color: 'emerald', icon: CheckCircle2 },
-                    { label: 'Infrequentes', count: students.filter(s => s.status === 'infrequente').length, color: 'slate', icon: Users },
-                  ].map((item) => (
-                    <div key={item.label} className={`bg-white border-2 border-${item.color}-100 p-4 rounded-3xl flex items-center gap-4 shadow-sm hover:shadow-md transition-shadow`}>
-                      <div className={`size-10 rounded-2xl bg-${item.color}-50 text-${item.color}-600 flex items-center justify-center`}>
-                        <item.icon size={20} />
+                {isAnnualMode ? (
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    {[
+                      {
+                        label: 'Retenção',
+                        subtitle: 'Acima de 3 disc.',
+                        count: students.filter(s => s.status === 'retention').length,
+                        borderClass: 'border-red-100',
+                        iconBgClass: 'bg-red-50 text-red-600',
+                        labelClass: 'text-red-600/70',
+                        countClass: 'text-red-900',
+                        icon: AlertTriangle
+                      },
+                      {
+                        label: 'Prog. Parcial',
+                        subtitle: '2 ou 3 disc.',
+                        count: students.filter(s => s.status === 'partial_progression').length,
+                        borderClass: 'border-orange-100',
+                        iconBgClass: 'bg-orange-50 text-orange-600',
+                        labelClass: 'text-orange-600/70',
+                        countClass: 'text-orange-900',
+                        icon: TrendingDown
+                      },
+                      {
+                        label: 'Deliberação',
+                        subtitle: '1 disc.',
+                        count: students.filter(s => s.status === 'deliberation').length,
+                        borderClass: 'border-amber-100',
+                        iconBgClass: 'bg-amber-50 text-amber-600',
+                        labelClass: 'text-amber-600/70',
+                        countClass: 'text-amber-900',
+                        icon: AlertCircle
+                      },
+                      {
+                        label: 'Promovidos',
+                        subtitle: '0 disc.',
+                        count: students.filter(s => s.status === 'ok').length,
+                        borderClass: 'border-emerald-100',
+                        iconBgClass: 'bg-emerald-50 text-emerald-600',
+                        labelClass: 'text-emerald-600/70',
+                        countClass: 'text-emerald-900',
+                        icon: CheckCircle2
+                      },
+                    ].map((item) => (
+                      <div key={item.label} className={`bg-white border-2 ${item.borderClass} p-4 rounded-3xl flex items-center gap-3.5 shadow-sm hover:shadow-md transition-shadow`}>
+                        <div className={`size-10 rounded-2xl ${item.iconBgClass} flex items-center justify-center shrink-0`}>
+                          <item.icon size={20} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className={`text-[10px] font-black ${item.labelClass} uppercase tracking-widest truncate`}>{item.label}</p>
+                          <div className="flex items-baseline gap-2">
+                            <h4 className={`text-2xl font-black ${item.countClass}`}>{item.count}</h4>
+                            <span className="text-[10px] font-bold text-slate-400 truncate">{item.subtitle}</span>
+                          </div>
+                        </div>
                       </div>
-                      <div>
-                        <p className={`text-[10px] font-black text-${item.color}-600/70 uppercase tracking-widest`}>{item.label}</p>
-                        <h4 className={`text-2xl font-black text-${item.color}-900`}>{item.count}</h4>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    {[
+                      { label: 'Críticos', count: students.filter(s => s.status === 'critical').length, borderClass: 'border-red-100', iconBgClass: 'bg-red-50 text-red-600', labelClass: 'text-red-600/70', countClass: 'text-red-900', icon: AlertTriangle },
+                      { label: 'Atenção', count: students.filter(s => s.status === 'warning').length, borderClass: 'border-amber-100', iconBgClass: 'bg-amber-50 text-amber-600', labelClass: 'text-amber-600/70', countClass: 'text-amber-900', icon: TrendingDown },
+                      { label: 'Regulares', count: students.filter(s => s.status === 'ok').length, borderClass: 'border-emerald-100', iconBgClass: 'bg-emerald-50 text-emerald-600', labelClass: 'text-emerald-600/70', countClass: 'text-emerald-900', icon: CheckCircle2 },
+                      { label: 'Infrequentes', count: students.filter(s => s.status === 'infrequente').length, borderClass: 'border-slate-200', iconBgClass: 'bg-slate-100 text-slate-600', labelClass: 'text-slate-600/70', countClass: 'text-slate-900', icon: Users },
+                    ].map((item) => (
+                      <div key={item.label} className={`bg-white border-2 ${item.borderClass} p-4 rounded-3xl flex items-center gap-4 shadow-sm hover:shadow-md transition-shadow`}>
+                        <div className={`size-10 rounded-2xl ${item.iconBgClass} flex items-center justify-center`}>
+                          <item.icon size={20} />
+                        </div>
+                        <div>
+                          <p className={`text-[10px] font-black ${item.labelClass} uppercase tracking-widest`}>{item.label}</p>
+                          <h4 className={`text-2xl font-black ${item.countClass}`}>{item.count}</h4>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Table */}
                 <div className="bg-white rounded-3xl border border-slate-100 shadow-xl shadow-slate-200/20 overflow-hidden">
@@ -706,13 +1010,17 @@ export default function ManagementClassCouncil() {
                       <thead>
                         <tr className="bg-slate-50/80 backdrop-blur-md sticky top-0 z-10 text-slate-400 text-xs font-black uppercase tracking-wider border-b border-slate-100">
                           <th className="px-5 py-4.5 w-56 lg:w-64">Aluno</th>
-                          <th className="px-4 py-4.5 w-36 lg:w-40">Situação</th>
+                          <th className="px-4 py-4.5 w-44 lg:w-48">Situação</th>
                           <th className="px-5 py-4.5">
                             {gradeFilter === 'missing' 
                               ? 'Disciplinas com Nota Pendente (S/N)'
                               : gradeFilter === 'low'
                               ? 'Disciplinas Abaixo da Média (< 6.0)'
-                              : (selectedBimester === 'all' ? 'Todas as Disciplinas (Média)' : `Todas as Disciplinas (${selectedBimester}º BIM)`)
+                              : (selectedBimester === 'all'
+                                  ? (averageMode === 'annual'
+                                      ? 'Todas as Disciplinas (Média Anual)'
+                                      : 'Todas as Disciplinas (Média Final)')
+                                  : `Todas as Disciplinas (${selectedBimester}º BIM)`)
                             }
                           </th>
                         </tr>
@@ -721,14 +1029,98 @@ export default function ManagementClassCouncil() {
                         {filteredStudents.length > 0 ? (
                           filteredStudents.map((student, idx) => {
                             const studentMissingCount = student.grades.filter(g => checkIsMissing(g, selectedBimester)).length;
+                            const decisionKey = `${selectedClass}::${student.name}`;
+                            const decision = deliberationDecisions[decisionKey];
 
                             return (
                               <tr key={idx} className="group hover:bg-slate-50/80 transition-all duration-200">
                                 <td className="px-5 py-4 align-middle">
-                                  <p className="font-black text-slate-800 text-[15px] group-hover:text-primary transition-colors leading-snug">{student.name}</p>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDetailModal({ studentName: student.name })}
+                                    className="text-left font-black text-slate-800 text-[15px] hover:text-primary transition-colors leading-snug cursor-pointer"
+                                  >
+                                    {student.name}
+                                  </button>
                                 </td>
                                 <td className="px-4 py-4 align-middle">
-                                  {student.status === 'critical' ? (
+                                  {student.status === 'retention' ? (
+                                    <div className="flex flex-col gap-1">
+                                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 text-red-700 text-[11px] font-black uppercase tracking-wider border border-red-100 w-fit">
+                                        <div className="size-1.5 rounded-full bg-red-500 animate-pulse" />
+                                        Retenção
+                                      </span>
+                                      <p className="text-[10px] font-bold text-red-400 ml-1">
+                                        {student.criticalCount > 0 ? (
+                                          <>
+                                            {student.criticalCount} disciplinas
+                                            {student.incompleteCount > 0 ? ` • ${student.incompleteCount} em aberto` : ''}
+                                          </>
+                                        ) : (
+                                          'Sem notas lançadas'
+                                        )}
+                                      </p>
+                                    </div>
+                                  ) : student.status === 'partial_progression' ? (
+                                    <div className="flex flex-col gap-1">
+                                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-50 text-orange-700 text-[11px] font-black uppercase tracking-wider border border-orange-200 w-fit whitespace-nowrap">
+                                        <div className="size-1.5 rounded-full bg-orange-500" />
+                                        Prog. Parcial
+                                      </span>
+                                      <p className="text-[10px] font-bold text-orange-500 ml-1">
+                                        {student.criticalCount} disciplinas
+                                        {student.incompleteCount > 0 ? ` • ${student.incompleteCount} em aberto` : ''}
+                                      </p>
+                                    </div>
+                                  ) : student.status === 'deliberation' ? (
+                                    <div className="flex flex-col gap-1.5">
+                                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 text-[11px] font-black uppercase tracking-wider border border-amber-200 w-fit">
+                                        <div className="size-1.5 rounded-full bg-amber-500" />
+                                        {decision === 'promover'
+                                          ? 'Promovido'
+                                          : decision === 'prog_parcial'
+                                            ? 'Prog. Parcial'
+                                            : 'Deliberação'}
+                                      </span>
+                                      <p className="text-[10px] font-bold text-amber-500 ml-1">
+                                        1 disciplina{student.incompleteCount > 0 ? ` • ${student.incompleteCount} em aberto` : ''}
+                                      </p>
+                                      <div className="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg w-fit">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setDeliberationDecisions(prev => ({
+                                              ...prev,
+                                              [decisionKey]: prev[decisionKey] === 'promover' ? undefined as any : 'promover'
+                                            }))
+                                          }
+                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
+                                            decision === 'promover'
+                                              ? 'bg-emerald-600 text-white shadow-sm'
+                                              : 'text-slate-500 hover:text-slate-800'
+                                          }`}
+                                        >
+                                          Promover
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setDeliberationDecisions(prev => ({
+                                              ...prev,
+                                              [decisionKey]: prev[decisionKey] === 'prog_parcial' ? undefined as any : 'prog_parcial'
+                                            }))
+                                          }
+                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
+                                            decision === 'prog_parcial'
+                                              ? 'bg-orange-600 text-white shadow-sm'
+                                              : 'text-slate-500 hover:text-slate-800'
+                                          }`}
+                                        >
+                                          Prog. Parcial
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : student.status === 'critical' ? (
                                     <div className="flex flex-col gap-1">
                                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 text-red-700 text-[11px] font-black uppercase tracking-wider border border-red-100 w-fit">
                                         <div className="size-1.5 rounded-full bg-red-500 animate-pulse" />
@@ -752,7 +1144,7 @@ export default function ManagementClassCouncil() {
                                   ) : (
                                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-[11px] font-black uppercase tracking-wider border border-emerald-100 w-fit">
                                       <div className="size-1.5 rounded-full bg-emerald-500" />
-                                      Regular
+                                      {isAnnualMode ? 'Promovido' : 'Regular'}
                                     </span>
                                   )}
                                 </td>
@@ -760,51 +1152,46 @@ export default function ManagementClassCouncil() {
                                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 w-full">
                                     {student.grades.filter(g => {
                                       if (filterSubject && g.subject !== filterSubject) return false;
-                                      const isMissing = checkIsMissing(g, selectedBimester);
+                                      const info = computeSubjectDisplay(g, selectedBimester, averageMode);
                                       
-                                      if (gradeFilter === 'missing') return isMissing;
+                                      if (gradeFilter === 'missing') return info.isMissing;
                                       if (gradeFilter === 'low') {
-                                        if (isMissing) return false;
-                                        const raw = selectedBimester === 'all' ? g.average.toFixed(1) : (g[`b${selectedBimester}` as keyof SubjectGrade] || '0').toString();
-                                        const val = parseFloat(raw.replace(',', '.'));
-                                        return !isNaN(val) && val < 6;
+                                        return info.value >= 0 && info.value < 6;
                                       }
 
                                       if (filterStatus === 'all') return true;
-                                      if (filterStatus === 'critical' || filterStatus === 'warning') {
-                                        if (isMissing) return true;
-                                        const raw = selectedBimester === 'all' ? g.average.toFixed(1) : (g[`b${selectedBimester}` as keyof SubjectGrade] || '0').toString();
-                                        const val = parseFloat(raw.replace(',', '.'));
-                                        return !isNaN(val) && val < 6;
+                                      if (
+                                        filterStatus === 'critical' ||
+                                        filterStatus === 'warning' ||
+                                        filterStatus === 'deliberation' ||
+                                        filterStatus === 'partial_progression' ||
+                                        filterStatus === 'retention'
+                                      ) {
+                                        return info.isMissing || info.isBelowAverage;
                                       }
                                       return true;
                                     }).map((g, i) => {
-                                      const isMissing = checkIsMissing(g, selectedBimester);
+                                      const info = computeSubjectDisplay(g, selectedBimester, averageMode);
 
-                                      if (isMissing) {
+                                      if (info.isMissing) {
                                         return (
                                           <motion.div 
                                             whileHover={{ scale: 1.02 }}
-                                            key={i} 
-                                            title={`Sem lançamento de nota em ${g.subject}`}
-                                            className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-900 hover:bg-black text-slate-100 rounded-xl border border-slate-800 shadow-sm transition-colors cursor-default"
+                                            key={i}
+                                            onClick={() => setDetailModal({ studentName: student.name, focusedSubject: g.subject })}
+                                            className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-900 hover:bg-black text-slate-100 rounded-xl border border-slate-800 shadow-sm transition-colors cursor-pointer"
                                           >
                                             <span className="font-extrabold text-[13px] text-slate-200 whitespace-nowrap tracking-wide" title={g.subject}>{g.subject}</span>
                                             <span className="bg-amber-400 text-slate-950 px-2 py-0.5 rounded-lg text-xs font-black shrink-0">
-                                              S/N
+                                              {info.missingBadge}
                                             </span>
                                           </motion.div>
                                         );
                                       }
 
-                                      const displayedGrade = selectedBimester === 'all' 
-                                        ? g.average.toFixed(1) 
-                                        : (g[`b${selectedBimester}` as keyof SubjectGrade] || '0').toString().replace('.', ',');
-                                      
-                                      const valStr = displayedGrade.replace(',', '.');
-                                      const val = parseFloat(valStr);
-                                      const isRed = !isNaN(val) && val < 5;
-                                      const isYellow = !isNaN(val) && val >= 5 && val < 6;
+                                      const val = info.value;
+                                      const isRed = info.usedFinal ? val < 5 : (!isNaN(val) && val < 5);
+                                      const isYellow = info.usedFinal ? false : (!isNaN(val) && val >= 5 && val < 6);
 
                                       let pillBg = 'bg-slate-50/90 hover:bg-slate-100';
                                       let pillText = 'text-slate-700';
@@ -826,12 +1213,13 @@ export default function ManagementClassCouncil() {
                                       return (
                                         <motion.div 
                                           whileHover={{ scale: 1.02 }}
-                                          key={i} 
-                                          className={`flex items-center justify-between gap-2 px-3 py-2 ${pillBg} ${pillText} rounded-xl border ${pillBorder} shadow-sm transition-colors cursor-default`}
+                                          key={i}
+                                          onClick={() => setDetailModal({ studentName: student.name, focusedSubject: g.subject })}
+                                          className={`flex items-center justify-between gap-2 px-3 py-2 ${pillBg} ${pillText} rounded-xl border ${pillBorder} shadow-sm transition-colors cursor-pointer`}
                                         >
                                           <span className="font-extrabold text-[13px] whitespace-nowrap tracking-wide" title={g.subject}>{g.subject}</span>
                                           <span className={`${badgeBg} text-white px-2 py-0.5 rounded-lg text-xs font-black shrink-0`}>
-                                            {displayedGrade}
+                                            {info.display}
                                           </span>
                                         </motion.div>
                                       );
@@ -879,6 +1267,304 @@ export default function ManagementClassCouncil() {
           </AnimatePresence>
         </div>
       </div>
+
+      <AnimatePresence>
+        {detailModal && modalStudent && (() => {
+          const focusedGrade = detailModal.focusedSubject
+            ? modalStudent.grades.find((g) => g.subject === detailModal.focusedSubject) || null
+            : null;
+          const focusedTarget = focusedGrade ? computeAnnualTargetInfo(focusedGrade) : null;
+
+          const toneBadgeClass = (tone: 'emerald' | 'amber' | 'red' | 'slate') => {
+            if (tone === 'emerald') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+            if (tone === 'amber') return 'bg-amber-50 text-amber-700 border-amber-200';
+            if (tone === 'red') return 'bg-red-50 text-red-700 border-red-200';
+            return 'bg-slate-100 text-slate-600 border-slate-200';
+          };
+
+          const bimesterCellClass = (val: number) => {
+            if (isNaN(val)) return 'bg-slate-900 text-amber-400';
+            if (val < 5) return 'bg-red-100 text-red-700';
+            if (val < 6) return 'bg-amber-100 text-amber-700';
+            return 'bg-slate-100 text-slate-800';
+          };
+
+          return (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setDetailModal(null)}
+              className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
+              >
+                <div className="px-6 py-5 border-b border-slate-100 flex items-start justify-between gap-4 bg-slate-50/70">
+                  <div>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">
+                      {selectedClass} • Detalhamento Bimestral
+                    </p>
+                    <h3 className="text-xl font-black text-slate-900 leading-tight">{modalStudent.name}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDetailModal(null)}
+                    className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <div className="p-6 overflow-y-auto space-y-5">
+                  {focusedGrade && focusedTarget && (
+                    <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-black uppercase tracking-wider text-slate-400">Disciplina:</span>
+                          <span className="text-base font-black text-slate-900">{focusedGrade.subject}</span>
+                        </div>
+                        <span className={`px-3 py-1 rounded-xl text-xs font-black border ${toneBadgeClass(focusedTarget.tone)}`}>
+                          {focusedTarget.statusText}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+                        {[0, 1, 2, 3].map((idx) => {
+                          const val = focusedTarget.bVals[idx];
+                          const raw = focusedTarget.rawList[idx];
+                          return (
+                            <div key={idx} className="bg-white border border-slate-200/80 rounded-xl p-2.5 text-center">
+                              <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider mb-1">
+                                {idx + 1}º Bim
+                              </p>
+                              <span className={`inline-block px-2.5 py-0.5 rounded-lg text-xs font-black ${bimesterCellClass(val)}`}>
+                                {isNaN(val) ? 'S/N' : raw.toString().replace('.', ',')}
+                              </span>
+                            </div>
+                          );
+                        })}
+                        <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 text-center">
+                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider mb-1">Soma</p>
+                          <span className="text-sm font-black text-slate-800">
+                            {focusedTarget.validCount > 0 ? focusedTarget.sum.toFixed(1).replace('.', ',') : 'S/N'}
+                          </span>
+                          <span className="text-[10px] font-bold text-slate-400"> / 24</span>
+                        </div>
+                        <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 text-center">
+                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider mb-1">Média Anual</p>
+                          {focusedTarget.validCount === 0 ? (
+                            <span className="inline-block px-2.5 py-0.5 rounded-lg text-xs font-black bg-slate-900 text-amber-400">
+                              S/N
+                            </span>
+                          ) : focusedTarget.missingCount > 0 ? (
+                            <span className="inline-block px-2.5 py-0.5 rounded-lg text-xs font-black bg-slate-900 text-amber-400">
+                              {focusedTarget.annualAvg.toFixed(1).replace('.', ',')}
+                            </span>
+                          ) : (
+                            <span className={`inline-block px-2.5 py-0.5 rounded-lg text-xs font-black ${bimesterCellClass(focusedTarget.annualAvg)}`}>
+                              {focusedTarget.annualAvg.toFixed(1).replace('.', ',')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 text-center">
+                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider mb-1">Nota da Final</p>
+                          {!isNaN(focusedTarget.finalExamVal) ? (
+                            <span className="inline-block px-2.5 py-0.5 rounded-lg text-xs font-black bg-slate-100 text-slate-800">
+                              {focusedGrade.finalExam?.toString().replace('.', ',')}
+                            </span>
+                          ) : (
+                            <span className="text-sm font-bold text-slate-400">-</span>
+                          )}
+                        </div>
+                        <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 text-center">
+                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider mb-1">Média Final</p>
+                          {focusedTarget.hasFinalExam && focusedTarget.finalAverage !== null ? (
+                            <span
+                              className={`inline-block px-2.5 py-0.5 rounded-lg text-xs font-black ${
+                                focusedTarget.finalAverage >= 5
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-red-100 text-red-700'
+                              }`}
+                            >
+                              {focusedTarget.finalAverage.toFixed(1).replace('.', ',')}
+                            </span>
+                          ) : focusedTarget.validCount === 4 && focusedTarget.annualAvg >= 6 ? (
+                            <span className="inline-block px-2.5 py-0.5 rounded-lg text-xs font-black bg-emerald-100 text-emerald-700">
+                              {focusedTarget.annualAvg.toFixed(1).replace('.', ',')}
+                            </span>
+                          ) : (
+                            <span className="text-sm font-bold text-slate-400">-</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {focusedTarget.validCount === 4 && focusedTarget.annualAvg < 6 && (() => {
+                        const simVal = parseBimesterValue(simulatedFinalGrade);
+                        const hasSim = !isNaN(simVal) && simVal <= 10;
+                        const simulatedFinalAvg = hasSim
+                          ? parseFloat((focusedTarget.annualAvg * 0.6 + simVal * 0.4).toFixed(1))
+                          : null;
+
+                        return (
+                          <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+                            {focusedTarget.hasFinalExam && focusedTarget.finalAverage !== null ? (
+                              <p className="text-xs font-bold text-slate-600">
+                                Avaliação Final lançada:{' '}
+                                <span className={`font-black ${focusedTarget.finalAverage >= 5 ? 'text-emerald-700' : 'text-red-600'}`}>
+                                  Média Final {focusedTarget.finalAverage.toFixed(1).replace('.', ',')} (
+                                  {focusedTarget.finalAverage >= 5 ? 'Aprovado' : 'Retido'})
+                                </span>
+                              </p>
+                            ) : (
+                              <p className="text-xs font-bold text-slate-600">
+                                Avaliação Final (Média ≥ 5,0):{' '}
+                                {focusedTarget.neededFinal <= 10 ? (
+                                  <span className="font-black text-amber-700">
+                                    precisa de {focusedTarget.neededFinal.toFixed(1).replace('.', ',')}
+                                  </span>
+                                ) : (
+                                  <span className="font-black text-red-600">
+                                    inviável (precisaria de {focusedTarget.neededFinal.toFixed(1).replace('.', ',')})
+                                  </span>
+                                )}
+                              </p>
+                            )}
+
+                            <div className="flex items-center gap-2">
+                              <label className="text-[11px] font-bold text-slate-500">Simular Final:</label>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                placeholder="0,0"
+                                value={simulatedFinalGrade}
+                                onChange={(e) => setSimulatedFinalGrade(e.target.value)}
+                                className="w-16 px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs font-black text-slate-800 text-center focus:outline-none focus:ring-2 focus:ring-slate-800/20"
+                              />
+                              {simulatedFinalAvg !== null && (
+                                <span
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black border ${
+                                    simulatedFinalAvg >= 5
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : 'bg-red-50 text-red-700 border-red-200'
+                                  }`}
+                                >
+                                  Final: {simulatedFinalAvg.toFixed(1).replace('.', ',')} •{' '}
+                                  {simulatedFinalAvg >= 5 ? 'Aprovado' : 'Abaixo de 5,0'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  <div className="border border-slate-200/80 rounded-2xl overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="bg-slate-50 text-slate-400 text-[10px] font-black uppercase tracking-wider border-b border-slate-200/80">
+                            <th className="px-4 py-3">Disciplina</th>
+                            <th className="px-2.5 py-3 text-center">1º Bim</th>
+                            <th className="px-2.5 py-3 text-center">2º Bim</th>
+                            <th className="px-2.5 py-3 text-center">3º Bim</th>
+                            <th className="px-2.5 py-3 text-center">4º Bim</th>
+                            <th className="px-2.5 py-3 text-center">Soma</th>
+                            <th className="px-2.5 py-3 text-center">Média Anual</th>
+                            <th className="px-2.5 py-3 text-center">Nota da Final</th>
+                            <th className="px-2.5 py-3 text-center">Média Final</th>
+                            <th className="px-4 py-3">Situação / Meta</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {modalStudent.grades.map((g) => {
+                            const target = computeAnnualTargetInfo(g);
+                            const isFocused = detailModal.focusedSubject === g.subject;
+                            return (
+                              <tr
+                                key={g.subject}
+                                onClick={() => setDetailModal({ studentName: modalStudent.name, focusedSubject: g.subject })}
+                                className={`cursor-pointer transition-colors ${
+                                  isFocused ? 'bg-slate-100/90' : 'hover:bg-slate-50'
+                                }`}
+                              >
+                                <td className="px-4 py-2.5 font-extrabold text-slate-800 whitespace-nowrap">
+                                  {g.subject}
+                                </td>
+                                {[0, 1, 2, 3].map((idx) => {
+                                  const val = target.bVals[idx];
+                                  const raw = target.rawList[idx];
+                                  return (
+                                    <td key={idx} className="px-2.5 py-2.5 text-center">
+                                      <span className={`inline-block min-w-[36px] px-2 py-0.5 rounded-md font-black ${bimesterCellClass(val)}`}>
+                                        {isNaN(val) ? 'S/N' : raw.toString().replace('.', ',')}
+                                      </span>
+                                    </td>
+                                  );
+                                })}
+                                <td className="px-2.5 py-2.5 text-center font-black text-slate-700">
+                                  {target.validCount > 0 ? target.sum.toFixed(1).replace('.', ',') : '-'}
+                                </td>
+                                <td className="px-2.5 py-2.5 text-center">
+                                  {target.validCount === 0 ? (
+                                    <span className="inline-block min-w-[36px] px-2 py-0.5 rounded-md font-black bg-slate-900 text-amber-400">
+                                      S/N
+                                    </span>
+                                  ) : target.missingCount > 0 ? (
+                                    <span className="inline-block min-w-[36px] px-2 py-0.5 rounded-md font-black bg-slate-900 text-amber-400">
+                                      {target.annualAvg.toFixed(1).replace('.', ',')}
+                                    </span>
+                                  ) : (
+                                    <span className={`inline-block min-w-[36px] px-2 py-0.5 rounded-md font-black ${bimesterCellClass(target.annualAvg)}`}>
+                                      {target.annualAvg.toFixed(1).replace('.', ',')}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-2.5 text-center font-black text-slate-700">
+                                  {!isNaN(target.finalExamVal) ? g.finalExam?.toString().replace('.', ',') : '-'}
+                                </td>
+                                <td className="px-2.5 py-2.5 text-center">
+                                  {target.hasFinalExam && target.finalAverage !== null ? (
+                                    <span
+                                      className={`inline-block min-w-[36px] px-2 py-0.5 rounded-md font-black ${
+                                        target.finalAverage >= 5
+                                          ? 'bg-emerald-100 text-emerald-700'
+                                          : 'bg-red-100 text-red-700'
+                                      }`}
+                                    >
+                                      {target.finalAverage.toFixed(1).replace('.', ',')}
+                                    </span>
+                                  ) : target.validCount === 4 && target.annualAvg >= 6 ? (
+                                    <span className="inline-block min-w-[36px] px-2 py-0.5 rounded-md font-black bg-emerald-100 text-emerald-700">
+                                      {target.annualAvg.toFixed(1).replace('.', ',')}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400 font-bold">-</span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5 whitespace-nowrap">
+                                  <span className={`inline-block px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${toneBadgeClass(target.tone)}`}>
+                                    {target.statusText}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
     </DashboardLayout>
   );
 }

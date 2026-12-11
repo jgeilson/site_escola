@@ -1,22 +1,15 @@
 import React from 'react';
-
-interface Grade {
-  subject: string;
-  b1: string | number;
-  b2: string | number;
-  b3: string | number;
-  b4: string | number;
-  average: string | number;
-  finalExam?: string | number;
-  finalAverage: string | number;
-  status: string;
-}
+import {
+  ReportCardGrade,
+  formatGradeDisplay,
+  parseGradeNumber,
+} from '../utils/reportCardUtils';
 
 interface OfficialReportCardProps {
   studentName: string;
   grade: string;
   classGroup: string;
-  grades: Grade[];
+  grades: ReportCardGrade[];
 }
 
 const OfficialReportCard: React.FC<OfficialReportCardProps> = ({
@@ -25,8 +18,16 @@ const OfficialReportCard: React.FC<OfficialReportCardProps> = ({
   classGroup,
   grades
 }) => {
+  const getStatusStyle = (status: string) => {
+    const s = (status || '').toUpperCase();
+    if (s === 'APROVADO') return 'text-emerald-700 bg-emerald-50/70';
+    if (s === 'REPROVADO') return 'text-red-700 bg-red-50/70';
+    if (s === 'AVAL. FINAL') return 'text-amber-700 bg-amber-50/70';
+    return 'text-slate-700';
+  };
+
   return (
-    <div className="bg-white p-10 max-w-[1100px] mx-auto border border-slate-300 shadow-2xl font-serif text-slate-900 print:shadow-none print:border-none print:p-0 print:m-0">
+    <div className="bg-white p-6 md:p-10 max-w-[1100px] mx-auto border border-slate-300 shadow-2xl font-serif text-slate-900 print:shadow-none print:border-none print:p-0 print:m-0 [print-color-adjust:exact]">
       {/* Header Section - Using a more reliable direct link format for Google Drive */}
       <div className="mb-8 border border-slate-200 bg-white shadow-sm rounded-sm overflow-hidden min-h-[100px] flex items-center justify-center">
         <img 
@@ -91,38 +92,69 @@ const OfficialReportCard: React.FC<OfficialReportCardProps> = ({
       </div>
 
       {/* Main Grades Table */}
-      <div className="overflow-hidden border-2 border-slate-900">
+      <div className="overflow-x-auto border-2 border-slate-900">
         <table className="w-full border-collapse text-[11px]">
           <thead>
             <tr className="bg-blue-600 text-white">
               <th className="border-r border-white p-2 text-left w-[20%]">Disciplina</th>
-              <th className="border-r border-white p-2 text-center">1º Bimestre</th>
-              <th className="border-r border-white p-2 text-center">2º Bimestre</th>
-              <th className="border-r border-white p-2 text-center">3º Bimestre</th>
-              <th className="border-r border-white p-2 text-center">4º Bimestre</th>
-              <th className="border-r border-white p-2 text-center">Média Bimestral</th>
+              <th className="border-r border-white p-2 text-center">1º Bim</th>
+              <th className="border-r border-white p-2 text-center">2º Bim</th>
+              <th className="border-r border-white p-2 text-center">3º Bim</th>
+              <th className="border-r border-white p-2 text-center">4º Bim</th>
+              <th className="border-r border-white p-2 text-center">Média Anual</th>
               <th className="border-r border-white p-2 text-center">Nota da Final</th>
               <th className="border-r border-white p-2 text-center">Média Final</th>
               <th className="p-2 text-center">Situação</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-900">
-            {grades.map((g, i) => (
-              <tr key={i} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
-                <td className="border-r border-slate-900 p-1.5 font-bold">{g.subject}</td>
-                <td className="border-r border-slate-900 p-1.5 text-center">{g.b1 || ''}</td>
-                <td className="border-r border-slate-900 p-1.5 text-center">{g.b2 || ''}</td>
-                <td className="border-r border-slate-900 p-1.5 text-center">{g.b3 || ''}</td>
-                <td className="border-r border-slate-900 p-1.5 text-center">{g.b4 || ''}</td>
-                <td className="border-r border-slate-900 p-1.5 text-center font-black">{g.average || ''}</td>
-                <td className="border-r border-slate-900 p-1.5 text-center">{g.finalExam || ''}</td>
-                <td className="border-r border-slate-900 p-1.5 text-center font-black">{g.finalAverage || ''}</td>
-                <td className="p-1.5 text-center uppercase text-[9px] font-bold">{g.status}</td>
-              </tr>
-            ))}
+            {grades.map((g, i) => {
+              const b1Num = parseGradeNumber(g.b1);
+              const b2Num = parseGradeNumber(g.b2);
+              const b3Num = parseGradeNumber(g.b3);
+              const b4Num = parseGradeNumber(g.b4);
+              const avgNum = parseGradeNumber(g.average);
+              const finalExamNum = parseGradeNumber(g.finalExam);
+              const finalAvgNum = parseGradeNumber(g.finalAverage);
+              const statusText = (g.status || 'CURSANDO').toUpperCase();
+
+              return (
+                <tr key={i} className={i % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                  <td className="border-r border-slate-900 p-1.5 font-bold">{g.subject}</td>
+                  <td className={`border-r border-slate-900 p-1.5 text-center ${!isNaN(b1Num) && b1Num < 6 ? 'text-red-600 font-semibold' : ''}`}>
+                    {formatGradeDisplay(g.b1, '')}
+                  </td>
+                  <td className={`border-r border-slate-900 p-1.5 text-center ${!isNaN(b2Num) && b2Num < 6 ? 'text-red-600 font-semibold' : ''}`}>
+                    {formatGradeDisplay(g.b2, '')}
+                  </td>
+                  <td className={`border-r border-slate-900 p-1.5 text-center ${!isNaN(b3Num) && b3Num < 6 ? 'text-red-600 font-semibold' : ''}`}>
+                    {formatGradeDisplay(g.b3, '')}
+                  </td>
+                  <td className={`border-r border-slate-900 p-1.5 text-center ${!isNaN(b4Num) && b4Num < 6 ? 'text-red-600 font-semibold' : ''}`}>
+                    {formatGradeDisplay(g.b4, '')}
+                  </td>
+                  <td className={`border-r border-slate-900 p-1.5 text-center font-black ${!isNaN(avgNum) && avgNum < 6 ? 'text-red-600' : ''}`}>
+                    {formatGradeDisplay(g.average, '')}
+                  </td>
+                  <td className={`border-r border-slate-900 p-1.5 text-center ${!isNaN(finalExamNum) ? 'font-bold text-amber-700' : ''}`}>
+                    {formatGradeDisplay(g.finalExam, '')}
+                  </td>
+                  <td className={`border-r border-slate-900 p-1.5 text-center font-black ${!isNaN(finalAvgNum) ? (finalAvgNum >= 5 ? 'text-emerald-700' : 'text-red-600') : ''}`}>
+                    {formatGradeDisplay(g.finalAverage, '')}
+                  </td>
+                  <td className={`p-1.5 text-center uppercase text-[9px] font-bold ${getStatusStyle(statusText)}`}>
+                    {statusText}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+
+      <p className="mt-2 text-[9px] text-slate-600 font-sans">
+        * Aprovação direta: Média Anual ≥ 6,0 nos 4 bimestres. Em Avaliação Final: Média Final = (Média Anual × 0,6) + (Nota da Final × 0,4) ≥ 5,0.
+      </p>
 
       {/* School Actions Table */}
       <div className="mt-8 border-2 border-slate-900">

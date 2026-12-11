@@ -1,14 +1,24 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import DashboardLayout from '../components/DashboardLayout';
-import { FileText, Download, TrendingUp, Loader2, Eye, Printer } from 'lucide-react';
+import { Download, Loader2, Eye, Printer, Award, Calculator, AlertTriangle } from 'lucide-react';
 import OfficialReportCard from '../components/OfficialReportCard';
+import {
+  ReportCardGrade,
+  exportReportCardPdf,
+  formatGradeDisplay,
+  mergeReportCardGrades,
+  parseClassDisplay,
+  parseGradeNumber,
+  summarizeReportCard,
+} from '../utils/reportCardUtils';
 
 export default function StudentReportCard() {
-  const [grades, setGrades] = useState<any[]>([]);
+  const [grades, setGrades] = useState<ReportCardGrade[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showOfficial, setShowOfficial] = useState(false);
   const [user, setUser] = useState<any>(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   useEffect(() => {
     const fetchGrades = async () => {
@@ -17,67 +27,29 @@ export default function StudentReportCard() {
         if (!userStr) return;
         const userData = JSON.parse(userStr);
         setUser(userData);
-        
-        const response = await fetch(`/api/student/grades/${userData.username}`);
-        
+
+        const query = userData.meta
+          ? `?className=${encodeURIComponent(userData.meta)}`
+          : '';
+        const response = await fetch(
+          `/api/student/grades/${encodeURIComponent(userData.username)}${query}`
+        );
+
         if (!response.ok) {
           const text = await response.text();
           console.error('Server error response:', text);
           throw new Error(`Falha ao buscar notas: ${response.status}`);
         }
-        
-        const contentType = response.headers.get("content-type");
-        if (!contentType || !contentType.includes("application/json")) {
+
+        const contentType = response.headers.get('content-type');
+        if (!contentType || !contentType.includes('application/json')) {
           const text = await response.text();
           console.error('Non-JSON response received:', text);
           throw new Error('O servidor retornou uma resposta inválida (não JSON)');
         }
 
         const data = await response.json();
-        
-        // Ensure all subjects from the official model are present
-        const officialSubjects = [
-          'Matemática', 'Biologia', 'Física', 'Química', 'História', 
-          'Geografia', 'Sociologia', 'Filosofia', 'Português', 
-          'Ed. Física', 'Inglês', 'Espanhol', 'Artes'
-        ];
-
-        const normalize = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-
-        const subjectAbbreviations: { [key: string]: string[] } = {
-          'Matemática': ['mat'],
-          'Biologia': ['bio'],
-          'Física': ['fis'],
-          'Química': ['qui'],
-          'História': ['his'],
-          'Geografia': ['geo'],
-          'Sociologia': ['soc'],
-          'Filosofia': ['fil'],
-          'Português': ['por'],
-          'Ed. Física': ['ed.f', 'ed. física', 'educação física'],
-          'Inglês': ['ing'],
-          'Espanhol': ['esp'],
-          'Artes': ['art']
-        };
-
-        const mergedGrades = officialSubjects.map(subject => {
-          const normalizedSubject = normalize(subject);
-          const abbreviations = subjectAbbreviations[subject] || [];
-          
-          const existing = data.find((g: any) => {
-            const normalizedGradeSubject = normalize(g.subject || '');
-            return normalizedGradeSubject === normalizedSubject || abbreviations.includes(normalizedGradeSubject);
-          });
-          
-          return existing || {
-            subject,
-            b1: '', b2: '', b3: '', b4: '',
-            average: '', finalExam: '', finalAverage: '',
-            status: 'Cursando'
-          };
-        });
-
-        setGrades(mergedGrades);
+        setGrades(mergeReportCardGrades(data));
       } catch (err: any) {
         setError(err.message);
       } finally {
@@ -88,13 +60,43 @@ export default function StudentReportCard() {
     fetchGrades();
   }, []);
 
+  const classInfo = useMemo(() => parseClassDisplay(user?.meta || ''), [user]);
+  const summary = useMemo(() => summarizeReportCard(grades), [grades]);
+  const currentYear = new Date().getFullYear();
+
   const handlePrint = () => {
     window.print();
   };
 
+  const handleDownloadPdf = () => {
+    if (isGeneratingPdf) return;
+    setIsGeneratingPdf(true);
+    try {
+      exportReportCardPdf({
+        studentName: user?.name || 'Estudante',
+        grade: classInfo.displayGrade,
+        classGroup: classInfo.displayClass,
+        grades,
+      });
+    } catch (err) {
+      console.error('Erro ao gerar PDF:', err);
+      setError('Não foi possível gerar o PDF do boletim.');
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  const getStatusBadgeClass = (status: string) => {
+    const s = (status || '').toUpperCase();
+    if (s === 'APROVADO') return 'bg-emerald-100 text-emerald-700';
+    if (s === 'REPROVADO') return 'bg-red-100 text-red-700';
+    if (s === 'AVAL. FINAL') return 'bg-amber-100 text-amber-700';
+    return 'bg-blue-100 text-blue-700';
+  };
+
   if (loading) {
     return (
-      <DashboardLayout>
+      <DashboardLayout role="estudante">
         <div className="flex items-center justify-center h-64">
           <Loader2 className="animate-spin text-primary" size={48} />
         </div>
@@ -103,25 +105,39 @@ export default function StudentReportCard() {
   }
 
   return (
-    <DashboardLayout>
+    <DashboardLayout role="estudante">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8 print:hidden">
         <div>
           <h1 className="text-3xl font-black text-slate-900">Boletim Escolar</h1>
-          <p className="text-slate-500">Acompanhamento de notas do ano letivo 2024</p>
+          <p className="text-slate-500">
+            Acompanhamento de notas do ano letivo {currentYear}
+          </p>
         </div>
-        <div className="flex gap-2">
-          <button 
+        <div className="flex flex-wrap gap-2">
+          <button
             onClick={() => setShowOfficial(!showOfficial)}
-            className="flex items-center gap-2 bg-white border border-slate-200 text-slate-900 px-6 py-3 rounded-xl font-bold hover:bg-slate-50 transition-all shadow-sm"
+            className="flex items-center gap-2 bg-white border border-slate-200 text-slate-900 px-5 py-3 rounded-xl font-bold hover:bg-slate-50 transition-all shadow-sm text-sm"
           >
-            <Eye size={20} />
-            {showOfficial ? 'Ver Dashboard' : 'Ver Modelo Oficial'}
+            <Eye size={18} />
+            {showOfficial ? 'Ver Resumo' : 'Ver Modelo Oficial'}
           </button>
-          <button 
-            onClick={handlePrint}
-            className="flex items-center gap-2 bg-slate-900 text-white px-6 py-3 rounded-xl font-bold hover:bg-primary transition-all shadow-lg shadow-slate-900/10"
+          <button
+            onClick={handleDownloadPdf}
+            disabled={isGeneratingPdf}
+            className="flex items-center gap-2 bg-white border border-slate-200 text-slate-900 px-5 py-3 rounded-xl font-bold hover:bg-slate-50 transition-all shadow-sm text-sm disabled:opacity-50"
           >
-            <Printer size={20} />
+            {isGeneratingPdf ? (
+              <Loader2 className="animate-spin" size={18} />
+            ) : (
+              <Download size={18} />
+            )}
+            Salvar PDF
+          </button>
+          <button
+            onClick={handlePrint}
+            className="flex items-center gap-2 bg-slate-900 text-white px-5 py-3 rounded-xl font-bold hover:bg-primary transition-all shadow-lg shadow-slate-900/10 text-sm"
+          >
+            <Printer size={18} />
             Imprimir
           </button>
         </div>
@@ -135,73 +151,129 @@ export default function StudentReportCard() {
 
       {showOfficial ? (
         <div className="animate-in fade-in duration-500">
-          {(() => {
-            const classStr = user?.meta || '';
-            let displayGrade = '3º Ano';
-            let displayClass = 'A';
-            
-            if (classStr.length === 2 && /^[1-9][A-Z]$/.test(classStr)) {
-              displayGrade = `${classStr[0]}ª`;
-              displayClass = classStr[1];
-            } else if (classStr.includes(' ')) {
-              const parts = classStr.split(' ');
-              displayGrade = parts.slice(0, 2).join(' ');
-              displayClass = parts.slice(2).join(' ') || 'A';
-            }
-
-            return (
-              <OfficialReportCard 
-                studentName={user?.name || 'Estudante'} 
-                grade={displayGrade} 
-                classGroup={displayClass} 
-                grades={grades.map(g => ({
-                  ...g,
-                  average: g.average || '',
-                  finalAverage: g.final || g.finalAverage || '',
-                  status: g.status || 'Cursando'
-                }))}
-              />
-            );
-          })()}
+          <OfficialReportCard
+            studentName={user?.name || 'Estudante'}
+            grade={classInfo.displayGrade}
+            classGroup={classInfo.displayClass}
+            grades={grades}
+          />
         </div>
       ) : (
-        <div className="animate-in slide-in-from-bottom-4 duration-500">
+        <div className="animate-in slide-in-from-bottom-4 duration-500 space-y-8">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 print:hidden">
+            <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
+              <div className="size-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <Calculator size={22} />
+              </div>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Média Geral
+                </p>
+                <p className="text-2xl font-black text-slate-900">
+                  {summary.overallAverage !== null
+                    ? summary.overallAverage.toFixed(1).replace('.', ',')
+                    : '-'}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
+              <div className="size-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <Award size={22} />
+              </div>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Disciplinas Aprovadas
+                </p>
+                <p className="text-2xl font-black text-emerald-600">
+                  {summary.approvedCount}{' '}
+                  <span className="text-sm font-bold text-slate-400">
+                    de {summary.totalSubjects}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center gap-4">
+              <div className="size-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <AlertTriangle size={22} />
+              </div>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Situação Atual
+                </p>
+                <p className="text-lg font-black text-slate-900">{summary.overallLabel}</p>
+                {summary.finalExamCount > 0 && (
+                  <p className="text-xs text-amber-700 font-medium">
+                    Final: (Média Anual × 0,6 + Nota × 0,4) ≥ 5,0
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left">
+              <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 text-slate-400 text-[10px] font-black uppercase tracking-widest">
-                    <th className="px-6 py-5">Disciplina</th>
-                    <th className="px-6 py-5">1º Bim</th>
-                    <th className="px-6 py-5">2º Bim</th>
-                    <th className="px-6 py-5">3º Bim</th>
-                    <th className="px-6 py-5">4º Bim</th>
-                    <th className="px-6 py-5">Média Final</th>
-                    <th className="px-6 py-5">Status</th>
+                  <tr className="bg-slate-50 text-slate-500 text-[10px] font-black uppercase tracking-widest border-b border-slate-100">
+                    <th className="px-5 py-4 min-w-[150px]">Disciplina</th>
+                    <th className="px-4 py-4 text-center">1º Bim</th>
+                    <th className="px-4 py-4 text-center">2º Bim</th>
+                    <th className="px-4 py-4 text-center">3º Bim</th>
+                    <th className="px-4 py-4 text-center">4º Bim</th>
+                    <th className="px-4 py-4 text-center text-slate-700">Média Anual</th>
+                    <th className="px-4 py-4 text-center text-amber-700">Nota da Final</th>
+                    <th className="px-4 py-4 text-center text-slate-900">Média Final</th>
+                    <th className="px-5 py-4 text-center">Situação</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50">
+                <tbody className="divide-y divide-slate-50 text-sm">
                   {grades.length > 0 ? (
-                    grades.map((item, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="px-6 py-4 font-bold text-slate-900">{item.subject}</td>
-                        <td className="px-6 py-4 text-slate-600 font-medium">{item.b1}</td>
-                        <td className="px-6 py-4 text-slate-600 font-medium">{item.b2}</td>
-                        <td className="px-6 py-4 text-slate-600 font-medium">{item.b3}</td>
-                        <td className="px-6 py-4 text-slate-400 font-medium">{item.b4}</td>
-                        <td className="px-6 py-4 text-primary font-black">{item.final || item.finalAverage}</td>
-                        <td className="px-6 py-4">
-                          <span className={`px-3 py-1 text-[10px] font-black rounded-full uppercase ${
-                            item.status === 'Aprovado' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'
-                          }`}>
-                            {item.status || 'Cursando'}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
+                    grades.map((item, idx) => {
+                      const b1 = parseGradeNumber(item.b1);
+                      const b2 = parseGradeNumber(item.b2);
+                      const b3 = parseGradeNumber(item.b3);
+                      const b4 = parseGradeNumber(item.b4);
+                      const avg = parseGradeNumber(item.average);
+                      const finalAvg = parseGradeNumber(item.finalAverage);
+                      const statusText = (item.status || 'CURSANDO').toUpperCase();
+
+                      return (
+                        <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
+                          <td className="px-5 py-4 font-bold text-slate-900">{item.subject}</td>
+                          <td className={`px-4 py-4 text-center font-medium ${!isNaN(b1) && b1 < 6 ? 'text-red-600' : 'text-slate-600'}`}>
+                            {formatGradeDisplay(item.b1)}
+                          </td>
+                          <td className={`px-4 py-4 text-center font-medium ${!isNaN(b2) && b2 < 6 ? 'text-red-600' : 'text-slate-600'}`}>
+                            {formatGradeDisplay(item.b2)}
+                          </td>
+                          <td className={`px-4 py-4 text-center font-medium ${!isNaN(b3) && b3 < 6 ? 'text-red-600' : 'text-slate-600'}`}>
+                            {formatGradeDisplay(item.b3)}
+                          </td>
+                          <td className={`px-4 py-4 text-center font-medium ${!isNaN(b4) && b4 < 6 ? 'text-red-600' : 'text-slate-600'}`}>
+                            {formatGradeDisplay(item.b4)}
+                          </td>
+                          <td className={`px-4 py-4 text-center font-black bg-slate-50/70 ${!isNaN(avg) && avg < 6 ? 'text-red-600' : 'text-slate-900'}`}>
+                            {formatGradeDisplay(item.average)}
+                          </td>
+                          <td className="px-4 py-4 text-center font-bold text-amber-700">
+                            {formatGradeDisplay(item.finalExam)}
+                          </td>
+                          <td className={`px-4 py-4 text-center font-black bg-slate-50/70 ${!isNaN(finalAvg) ? (finalAvg >= 5 ? 'text-emerald-700' : 'text-red-600') : 'text-slate-400'}`}>
+                            {formatGradeDisplay(item.finalAverage)}
+                          </td>
+                          <td className="px-5 py-4 text-center">
+                            <span className={`inline-block px-2.5 py-1 text-[10px] font-black rounded-md uppercase ${getStatusBadgeClass(statusText)}`}>
+                              {statusText}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
                   ) : (
                     <tr>
-                      <td colSpan={7} className="px-6 py-10 text-center text-slate-400 font-medium">
+                      <td colSpan={9} className="px-6 py-10 text-center text-slate-400 font-medium">
                         Nenhuma nota encontrada para este aluno.
                       </td>
                     </tr>
@@ -210,58 +282,20 @@ export default function StudentReportCard() {
               </table>
             </div>
           </div>
-
-          <div className="mt-8 grid md:grid-cols-2 gap-6 print:hidden">
-            <div className="bg-blue-600 p-8 rounded-3xl text-white">
-              <TrendingUp size={32} className="mb-4 opacity-50" />
-              <h3 className="text-xl font-bold mb-2">Evolução Acadêmica</h3>
-              <p className="text-blue-100 text-sm mb-6">Sua média geral subiu 0.4 pontos em relação ao bimestre anterior. Continue assim!</p>
-              <div className="h-2 bg-white/20 rounded-full overflow-hidden">
-                <div className="h-full bg-white w-[84%]"></div>
-              </div>
-            </div>
-            <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-center">
-              <h3 className="font-bold text-slate-900 mb-2">Dica de Estudo</h3>
-              <p className="text-slate-500 text-sm">Faltam apenas 15 dias para o início das provas do 4º bimestre. Organize seu cronograma!</p>
-            </div>
-          </div>
         </div>
       )}
-      
+
       {/* Print only version of the official card if not showing it on screen */}
       {!showOfficial && (
         <div className="hidden print:block">
-          {(() => {
-            const classStr = user?.meta || '';
-            let displayGrade = '3º Ano';
-            let displayClass = 'A';
-            
-            if (classStr.length === 2 && /^[1-9][A-Z]$/.test(classStr)) {
-              displayGrade = `${classStr[0]}ª`;
-              displayClass = classStr[1];
-            } else if (classStr.includes(' ')) {
-              const parts = classStr.split(' ');
-              displayGrade = parts.slice(0, 2).join(' ');
-              displayClass = parts.slice(2).join(' ') || 'A';
-            }
-
-            return (
-              <OfficialReportCard 
-                studentName={user?.name || 'Estudante'} 
-                grade={displayGrade} 
-                classGroup={displayClass} 
-                grades={grades.map(g => ({
-                  ...g,
-                  average: g.average || '',
-                  finalAverage: g.final || g.finalAverage || '',
-                  status: g.status || 'Cursando'
-                }))}
-              />
-            );
-          })()}
+          <OfficialReportCard
+            studentName={user?.name || 'Estudante'}
+            grade={classInfo.displayGrade}
+            classGroup={classInfo.displayClass}
+            grades={grades}
+          />
         </div>
       )}
     </DashboardLayout>
   );
 }
-

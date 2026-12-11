@@ -44,7 +44,7 @@ export default function ManagementDashboard() {
         const [studentsRes, occurrencesRes, classesRes] = await Promise.all([
           fetch('/api/management/students'),
           fetch('/api/management/occurrences'),
-          fetch('/api/management/classes')
+          fetch('/api/management/classes?source=grades')
         ]);
         const students = await studentsRes.json();
         const occurrences = await occurrencesRes.json();
