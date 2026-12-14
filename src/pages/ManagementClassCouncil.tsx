@@ -495,84 +495,470 @@ export default function ManagementClassCouncil() {
     };
 
     if (isAnnualPdf) {
-      doc.setFontSize(18);
-      doc.setTextColor(30, 41, 59);
-      doc.text('Relatório Anual — Pré-Avaliação Final', 14, 20);
+      // Compact top header
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(15, 23, 42);
+      doc.text('Relatório Anual — Pré-Avaliação Final', 14, 13);
 
       doc.setFontSize(10.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text(`Turma: ${selectedClass}`, 196, 13, { align: 'right' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
       doc.setTextColor(100, 116, 139);
-      doc.text(
-        `Turma: ${selectedClass} | Critério: Média Anual >= 6,0 (4 bimestres) | Data: ${now}`,
-        14,
-        28
-      );
+      doc.text('Critério: Média Anual >= 6,0 (4 bimestres)  •  Nota máxima da Final: 10,0', 14, 18.5);
+      doc.text(`Data: ${now}`, 196, 18.5, { align: 'right' });
+
+      type PdfCellLine =
+        | { kind: 'sectionTitle'; text: string; tone: 'amber' | 'slate' }
+        | {
+            kind: 'finalPair';
+            left: { text: string; overTen: boolean };
+            right?: { text: string; overTen: boolean };
+          }
+        | { kind: 'openLine'; text: string }
+        | { kind: 'ok'; text: string };
 
       let readyCount = 0;
-      let finalNeededCount = 0;
-      let openCount = 0;
+      let finalStudentsCount = 0;
+      let onlyOpenCount = 0;
+      let overTenStudentsCount = 0;
+
+      const cellLayouts: PdfCellLine[][] = [];
+      doc.setFontSize(8);
 
       const tableData = exportStudents.map((s) => {
         const hasAnyLaunched = s.grades.some(
           (g) => computeSubjectDisplay(g, 'all', 'annual').hasAnyLaunched
         );
 
-        const subjectEntries: string[] = [];
-        let needsFinal = false;
-        let hasOpen = false;
+        const finalItems: Array<{ text: string; overTen: boolean }> = [];
+        const openSubjects: string[] = [];
 
-        if (!hasAnyLaunched) {
-          hasOpen = true;
-          subjectEntries.push('Todas as disciplinas em aberto');
-        } else {
+        if (hasAnyLaunched) {
           s.grades.forEach((g) => {
             const target = computeAnnualTargetInfo(g);
             if (target.validCount === 4) {
               if (target.annualAvg < 6) {
-                needsFinal = true;
-                subjectEntries.push(
-                  `${g.subject}: precisa ${target.neededFinal.toFixed(1).replace('.', ',')}`
-                );
+                const overTen = target.neededFinal > 10;
+                const needStr = target.neededFinal.toFixed(1).replace('.', ',');
+                finalItems.push({
+                  text: overTen
+                    ? `${g.subject}: ${needStr} (>10,0)`
+                    : `${g.subject}: ${needStr}`,
+                  overTen,
+                });
               }
             } else {
-              hasOpen = true;
-              subjectEntries.push(`${g.subject}: Em aberto`);
+              openSubjects.push(g.subject);
             }
           });
         }
 
-        if (!needsFinal && !hasOpen) readyCount++;
-        if (needsFinal) finalNeededCount++;
-        if (hasOpen) openCount++;
+        const hasFinal = finalItems.length > 0;
+        const hasOverTen = finalItems.some((item) => item.overTen);
+        const hasOpen = !hasAnyLaunched || openSubjects.length > 0;
 
-        const pendingCount = !hasAnyLaunched ? s.grades.length : subjectEntries.length;
+        if (!hasFinal && !hasOpen) readyCount++;
+        else if (hasFinal) finalStudentsCount++;
+        else onlyOpenCount++;
+
+        if (hasOverTen) overTenStudentsCount++;
+
+        const layout: PdfCellLine[] = [];
+
+        if (!hasAnyLaunched) {
+          layout.push({ kind: 'sectionTitle', text: 'Em aberto:', tone: 'slate' });
+          layout.push({
+            kind: 'openLine',
+            text: 'Todas as disciplinas sem notas lançadas',
+          });
+        } else if (!hasFinal && !hasOpen) {
+          layout.push({ kind: 'ok', text: 'Sem pendências (todas >= 6,0)' });
+        } else {
+          if (finalItems.length > 0) {
+            layout.push({
+              kind: 'sectionTitle',
+              text: `Avaliação Final (${finalItems.length}):`,
+              tone: 'amber',
+            });
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8);
+            let idx = 0;
+            while (idx < finalItems.length) {
+              const current = finalItems[idx];
+              const next = finalItems[idx + 1];
+              const currentTooWide = doc.getTextWidth(current.text) > 54;
+              const nextTooWide = next ? doc.getTextWidth(next.text) > 54 : false;
+
+              if (next && !currentTooWide && !nextTooWide) {
+                layout.push({ kind: 'finalPair', left: current, right: next });
+                idx += 2;
+              } else {
+                layout.push({ kind: 'finalPair', left: current });
+                idx += 1;
+              }
+            }
+          }
+
+          if (openSubjects.length > 0) {
+            layout.push({
+              kind: 'sectionTitle',
+              text: `Em aberto (${openSubjects.length}):`,
+              tone: 'slate',
+            });
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8);
+            const wrappedOpen = doc.splitTextToSize(openSubjects.join(', '), 111) as string[];
+            wrappedOpen.forEach((line) => {
+              layout.push({ kind: 'openLine', text: line });
+            });
+          }
+        }
+
+        cellLayouts.push(layout);
+
+        const pendingCount = !hasAnyLaunched
+          ? s.grades.length
+          : finalItems.length + openSubjects.length;
 
         return [
           s.name,
           pendingCount.toString(),
-          subjectEntries.join('\n') || '-',
+          Array(Math.max(1, layout.length)).fill(' ').join('\n'),
         ];
       });
 
-      doc.setFontSize(9.5);
-      doc.setTextColor(51, 65, 85);
-      doc.text(
-        `Resumo: ${exportStudents.length} alunos | Sem pendências: ${readyCount} | Com Avaliação Final: ${finalNeededCount} | Com bimestres em aberto: ${openCount}`,
-        14,
-        35
-      );
+      // Highlighted mutually exclusive summary cards (total = ready + final + onlyOpen)
+      const cards = [
+        {
+          label: 'TOTAL DE ALUNOS',
+          value: exportStudents.length.toString(),
+          fill: [241, 245, 249] as [number, number, number],
+          border: [203, 213, 225] as [number, number, number],
+          text: [15, 23, 42] as [number, number, number],
+        },
+        {
+          label: 'SEM PENDÊNCIAS',
+          value: readyCount.toString(),
+          fill: [236, 253, 245] as [number, number, number],
+          border: [167, 243, 208] as [number, number, number],
+          text: [5, 150, 105] as [number, number, number],
+        },
+        {
+          label: 'EM AVALIAÇÃO FINAL',
+          value:
+            overTenStudentsCount > 0
+              ? `${finalStudentsCount} (${overTenStudentsCount} >10)`
+              : finalStudentsCount.toString(),
+          fill: [255, 251, 235] as [number, number, number],
+          border: [253, 230, 138] as [number, number, number],
+          text: [180, 83, 9] as [number, number, number],
+        },
+        {
+          label: 'APENAS EM ABERTO',
+          value: onlyOpenCount.toString(),
+          fill: [240, 249, 255] as [number, number, number],
+          border: [186, 230, 253] as [number, number, number],
+          text: [3, 105, 161] as [number, number, number],
+        },
+      ];
+
+      const cardW = 44;
+      const cardGap = 2;
+      const cardY = 21.5;
+      const cardH = 9.5;
+
+      cards.forEach((c, idx) => {
+        const x = 14 + idx * (cardW + cardGap);
+        doc.setFillColor(...c.fill);
+        doc.setDrawColor(...c.border);
+        doc.setLineWidth(0.3);
+        doc.roundedRect(x, cardY, cardW, cardH, 1.5, 1.5, 'FD');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(c.label, x + 2.5, cardY + 3.4);
+
+        doc.setFontSize(10);
+        doc.setTextColor(...c.text);
+        doc.text(c.value, x + 2.5, cardY + 8);
+      });
 
       autoTable(doc, {
-        startY: 42,
-        head: [['Aluno', 'Qtd.', 'Nota Necessária na Final / Em Aberto']],
+        startY: 33.5,
+        head: [['Aluno', 'Qtd.', 'Situação por disciplina']],
         body: tableData,
-        headStyles: { fillColor: [30, 41, 59], fontSize: 9 },
-        bodyStyles: { fontSize: 8.5, valign: 'middle' },
+        rowPageBreak: 'avoid',
+        headStyles: {
+          fillColor: [30, 41, 59],
+          textColor: [255, 255, 255],
+          fontSize: 8.5,
+          fontStyle: 'bold',
+          cellPadding: { top: 2.5, bottom: 2.5, left: 3, right: 3 },
+        },
+        bodyStyles: {
+          fontSize: 8,
+          valign: 'middle',
+          cellPadding: { top: 2.3, bottom: 2.3, left: 3, right: 3 },
+        },
         columnStyles: {
-          0: { cellWidth: 58, fontStyle: 'bold' },
-          1: { cellWidth: 16, halign: 'center' },
+          0: { cellWidth: 50, fontStyle: 'bold', textColor: [15, 23, 42], fontSize: 8.5 },
+          1: { cellWidth: 14, halign: 'center', fontStyle: 'bold', fontSize: 8.5 },
+          2: { cellWidth: 118 },
         },
         alternateRowStyles: { fillColor: [248, 250, 252] },
+        didParseCell: (data) => {
+          if (data.section === 'head' && data.column.index === 1) {
+            data.cell.styles.halign = 'center';
+          }
+          if (data.section === 'body' && data.column.index === 1) {
+            const val = parseInt(data.cell.text[0] || '0', 10);
+            data.cell.styles.textColor = val === 0 ? [5, 150, 105] : [51, 65, 85];
+          }
+        },
+        didDrawCell: (data) => {
+          if (data.section === 'body' && data.column.index === 2) {
+            const layout = cellLayouts[data.row.index];
+            if (!layout || layout.length === 0) return;
+
+            const padTop = 2.3;
+            const padBottom = 2.3;
+            const availH = Math.max(4, data.cell.height - padTop - padBottom);
+            const stepY = availH / layout.length;
+            const leftX = data.cell.x + 3;
+            const rightX = data.cell.x + 60;
+
+            layout.forEach((line, lineIdx) => {
+              const y = data.cell.y + padTop + stepY * lineIdx + stepY * 0.72;
+              doc.setFontSize(8);
+
+              if (line.kind === 'ok') {
+                doc.setFont('helvetica', 'bold');
+                doc.setTextColor(5, 150, 105);
+                doc.text(line.text, leftX, y);
+              } else if (line.kind === 'sectionTitle') {
+                doc.setFont('helvetica', 'bold');
+                if (line.tone === 'amber') doc.setTextColor(180, 83, 9);
+                else doc.setTextColor(71, 85, 105);
+                doc.text(line.text, leftX, y);
+              } else if (line.kind === 'openLine') {
+                doc.setFont('helvetica', 'normal');
+                doc.setTextColor(71, 85, 105);
+                doc.text(line.text, leftX, y);
+              } else if (line.kind === 'finalPair') {
+                const drawItem = (item: { text: string; overTen: boolean }, xPos: number) => {
+                  if (item.overTen) {
+                    doc.setFont('helvetica', 'bold');
+                    doc.setTextColor(185, 28, 28);
+                  } else {
+                    doc.setFont('helvetica', 'normal');
+                    doc.setTextColor(146, 64, 14);
+                  }
+                  doc.text(item.text, xPos, y);
+                };
+                drawItem(line.left, leftX);
+                if (line.right) {
+                  drawItem(line.right, rightX);
+                }
+              }
+            });
+          }
+        },
       });
+
+      // Segundo relatório na sequência: Listas por Disciplina (apenas 4 bimestres finalizados e Média Anual < 6,0)
+      const subjectFinalMap = new Map<
+        string,
+        Array<{ studentName: string; annualAvg: number; neededFinal: number }>
+      >();
+
+      exportStudents.forEach((s) => {
+        s.grades.forEach((g) => {
+          const target = computeAnnualTargetInfo(g);
+          if (target.validCount === 4 && target.annualAvg < 6) {
+            const list = subjectFinalMap.get(g.subject) || [];
+            list.push({
+              studentName: s.name,
+              annualAvg: target.annualAvg,
+              neededFinal: target.neededFinal,
+            });
+            subjectFinalMap.set(g.subject, list);
+          }
+        });
+      });
+
+      const disciplinesWithFinal = Array.from(subjectFinalMap.entries()).sort((a, b) =>
+        a[0].localeCompare(b[0], 'pt-BR')
+      );
+
+      doc.addPage();
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(15, 23, 42);
+      doc.text('Listas por Disciplina — Recuperação Final', 14, 13);
+
+      doc.setFontSize(10.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text(`Turma: ${selectedClass}`, 196, 13, { align: 'right' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        'Somente disciplinas com média anual < 6,0 e sem pendências.',
+        14,
+        18.5
+      );
+      doc.text(`Data: ${now}`, 196, 18.5, { align: 'right' });
+
+      if (disciplinesWithFinal.length === 0) {
+        doc.setFontSize(10);
+        doc.setTextColor(71, 85, 105);
+        doc.text(
+          'Nenhuma disciplina possui estudantes com os 4 bimestres finalizados em recuperação final.',
+          14,
+          30
+        );
+      } else {
+        let currentY = 24;
+        disciplinesWithFinal.forEach(([subjectName, list]) => {
+          const sortedList = [...list].sort((a, b) =>
+            a.studentName.localeCompare(b.studentName, 'pt-BR')
+          );
+
+          if (currentY > 245) {
+            doc.addPage();
+            currentY = 16;
+          }
+
+          autoTable(doc, {
+            startY: currentY,
+            rowPageBreak: 'avoid',
+            head: [
+              [
+                {
+                  content: `${subjectName} — ${sortedList.length} ${
+                    sortedList.length === 1 ? 'aluno' : 'alunos'
+                  } em recuperação final`,
+                  colSpan: 4,
+                  styles: {
+                    fillColor: [30, 41, 59],
+                    textColor: [255, 255, 255],
+                    halign: 'left',
+                    fontSize: 9,
+                    fontStyle: 'bold',
+                  },
+                },
+              ],
+              ['Nº', 'Estudante', 'Média Anual', 'Nota Necessária na Final'],
+            ],
+            body: sortedList.map((item, idx) => {
+              const overTen = item.neededFinal > 10;
+              const needStr = item.neededFinal.toFixed(1).replace('.', ',');
+              return [
+                (idx + 1).toString(),
+                item.studentName,
+                item.annualAvg.toFixed(1).replace('.', ','),
+                overTen ? `${needStr} (>10,0)` : needStr,
+              ];
+            }),
+            headStyles: { fillColor: [71, 85, 105], fontSize: 8.5 },
+            bodyStyles: { fontSize: 8.5, valign: 'middle' },
+            columnStyles: {
+              0: { cellWidth: 14, halign: 'center' },
+              1: { fontStyle: 'bold', textColor: [15, 23, 42] },
+              2: { cellWidth: 30, halign: 'center' },
+              3: { cellWidth: 48, halign: 'center', fontStyle: 'bold' },
+            },
+            alternateRowStyles: { fillColor: [248, 250, 252] },
+            didParseCell: (data) => {
+              if (data.section === 'body' && data.column.index === 3) {
+                const text = data.cell.text[0] || '';
+                data.cell.styles.textColor = text.includes('>10,0')
+                  ? [185, 28, 28]
+                  : [180, 83, 9];
+              }
+            },
+          });
+
+          currentY = ((doc as any).lastAutoTable?.finalY || currentY) + 7;
+        });
+      }
+
+      // Terceiro relatório na sequência: Listas por Disciplina para Mural (apenas nomes, sem notas)
+      doc.addPage();
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(15, 23, 42);
+      doc.text('Avaliação Final — Listas por Disciplina (Mural)', 14, 13);
+
+      doc.setFontSize(10);
+      doc.setTextColor(30, 41, 59);
+      doc.text(`Turma: ${selectedClass}  •  Data: ${now}`, 196, 13, { align: 'right' });
+
+      if (disciplinesWithFinal.length === 0) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        doc.setTextColor(71, 85, 105);
+        doc.text(
+          'Nenhuma disciplina possui estudantes convocados para a Avaliação Final.',
+          14,
+          24
+        );
+      } else {
+        let muralY = 19;
+        disciplinesWithFinal.forEach(([subjectName, list]) => {
+          const sortedList = [...list].sort((a, b) =>
+            a.studentName.localeCompare(b.studentName, 'pt-BR')
+          );
+
+          if (muralY > 245) {
+            doc.addPage();
+            muralY = 16;
+          }
+
+          autoTable(doc, {
+            startY: muralY,
+            rowPageBreak: 'avoid',
+            head: [
+              [
+                {
+                  content: `${subjectName} — ${sortedList.length} ${
+                    sortedList.length === 1 ? 'estudante' : 'estudantes'
+                  }`,
+                  colSpan: 2,
+                  styles: {
+                    fillColor: [30, 41, 59],
+                    textColor: [255, 255, 255],
+                    halign: 'left',
+                    fontSize: 9.5,
+                    fontStyle: 'bold',
+                  },
+                },
+              ],
+              ['Nº', 'Estudante'],
+            ],
+            body: sortedList.map((item, idx) => [
+              (idx + 1).toString(),
+              item.studentName,
+            ]),
+            headStyles: { fillColor: [71, 85, 105], fontSize: 8.5 },
+            bodyStyles: { fontSize: 9, valign: 'middle' },
+            columnStyles: {
+              0: { cellWidth: 16, halign: 'center' },
+              1: { fontStyle: 'bold', textColor: [15, 23, 42] },
+            },
+            alternateRowStyles: { fillColor: [248, 250, 252] },
+          });
+
+          muralY = ((doc as any).lastAutoTable?.finalY || muralY) + 7;
+        });
+      }
 
       doc.save(`Conselho_${selectedClass}_Media_Anual.pdf`);
       return;
