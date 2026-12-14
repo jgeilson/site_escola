@@ -465,59 +465,243 @@ export default function ManagementClassCouncil() {
   const exportToPDF = () => {
     if (!students.length || !selectedClass) return;
 
-    const doc = new jsPDF();
+    const isFinalPdf = isAnnualMode && averageMode === 'final';
+    const isAnnualPdf = isAnnualMode && averageMode === 'annual';
+    const doc = new jsPDF({ orientation: isFinalPdf ? 'landscape' : 'portrait' });
     const now = new Date().toLocaleDateString('pt-BR');
 
+    const exportStudents = students.filter(
+      (s) => filterStatus === 'all' || s.status === filterStatus
+    );
+
+    const getAnnualStatusLabel = (s: StudentCouncilData) => {
+      const decisionKey = `${selectedClass}::${s.name}`;
+      const decision = deliberationDecisions[decisionKey];
+      if (s.status === 'retention') return 'RETENÇÃO';
+      if (s.status === 'partial_progression') return 'PROG. PARCIAL';
+      if (s.status === 'deliberation') {
+        if (decision === 'promover') return 'PROMOVIDO (CONSELHO)';
+        if (decision === 'prog_parcial') return 'PROG. PARCIAL (CONSELHO)';
+        return 'DELIBERAÇÃO (1 DISC.)';
+      }
+      return 'PROMOVIDO';
+    };
+
+    const getBimesterStatusLabel = (s: StudentCouncilData) => {
+      if (s.status === 'critical') return 'CRÍTICO';
+      if (s.status === 'warning') return 'ATENÇÃO';
+      if (s.status === 'infrequente') return 'INFREQUENTE';
+      return 'REGULAR';
+    };
+
+    if (isAnnualPdf) {
+      doc.setFontSize(18);
+      doc.setTextColor(30, 41, 59);
+      doc.text('Relatório Anual — Pré-Avaliação Final', 14, 20);
+
+      doc.setFontSize(10.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        `Turma: ${selectedClass} | Critério: Média Anual >= 6,0 (4 bimestres) | Data: ${now}`,
+        14,
+        28
+      );
+
+      let readyCount = 0;
+      let finalNeededCount = 0;
+      let openCount = 0;
+
+      const tableData = exportStudents.map((s) => {
+        const hasAnyLaunched = s.grades.some(
+          (g) => computeSubjectDisplay(g, 'all', 'annual').hasAnyLaunched
+        );
+
+        const subjectEntries: string[] = [];
+        let needsFinal = false;
+        let hasOpen = false;
+
+        if (!hasAnyLaunched) {
+          hasOpen = true;
+          subjectEntries.push('Todas as disciplinas em aberto');
+        } else {
+          s.grades.forEach((g) => {
+            const target = computeAnnualTargetInfo(g);
+            if (target.validCount === 4) {
+              if (target.annualAvg < 6) {
+                needsFinal = true;
+                subjectEntries.push(
+                  `${g.subject}: precisa ${target.neededFinal.toFixed(1).replace('.', ',')}`
+                );
+              }
+            } else {
+              hasOpen = true;
+              subjectEntries.push(`${g.subject}: Em aberto`);
+            }
+          });
+        }
+
+        if (!needsFinal && !hasOpen) readyCount++;
+        if (needsFinal) finalNeededCount++;
+        if (hasOpen) openCount++;
+
+        const pendingCount = !hasAnyLaunched ? s.grades.length : subjectEntries.length;
+
+        return [
+          s.name,
+          pendingCount.toString(),
+          subjectEntries.join('\n') || '-',
+        ];
+      });
+
+      doc.setFontSize(9.5);
+      doc.setTextColor(51, 65, 85);
+      doc.text(
+        `Resumo: ${exportStudents.length} alunos | Sem pendências: ${readyCount} | Com Avaliação Final: ${finalNeededCount} | Com bimestres em aberto: ${openCount}`,
+        14,
+        35
+      );
+
+      autoTable(doc, {
+        startY: 42,
+        head: [['Aluno', 'Qtd.', 'Nota Necessária na Final / Em Aberto']],
+        body: tableData,
+        headStyles: { fillColor: [30, 41, 59], fontSize: 9 },
+        bodyStyles: { fontSize: 8.5, valign: 'middle' },
+        columnStyles: {
+          0: { cellWidth: 58, fontStyle: 'bold' },
+          1: { cellWidth: 16, halign: 'center' },
+        },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+      });
+
+      doc.save(`Conselho_${selectedClass}_Media_Anual.pdf`);
+      return;
+    }
+
+    if (isFinalPdf) {
+      doc.setFontSize(18);
+      doc.setTextColor(6, 95, 70);
+      doc.text('Ata Final de Conselho de Classe (Pós-Avaliação Final)', 14, 18);
+
+      doc.setFontSize(10.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        `Turma: ${selectedClass} | Critério Final: (Média Anual × 0,6 + Nota da Final × 0,4) >= 5,0 | Data: ${now}`,
+        14,
+        26
+      );
+
+      const promCount = exportStudents.filter((s) => s.status === 'ok').length;
+      const delibCount = exportStudents.filter((s) => s.status === 'deliberation').length;
+      const ppCount = exportStudents.filter((s) => s.status === 'partial_progression').length;
+      const retCount = exportStudents.filter((s) => s.status === 'retention').length;
+
+      doc.setFontSize(9.5);
+      doc.setTextColor(51, 65, 85);
+      doc.text(
+        `Resultado Final: ${exportStudents.length} alunos | Promovidos: ${promCount} | Deliberação: ${delibCount} | Prog. Parcial: ${ppCount} | Retenção: ${retCount}`,
+        14,
+        33
+      );
+
+      const tableData = exportStudents.map((s) => {
+        const hasAnyLaunched = s.grades.some(
+          (g) => computeSubjectDisplay(g, 'all', 'final').hasAnyLaunched
+        );
+
+        const finalDetails = s.grades
+          .map((g) => {
+            const target = computeAnnualTargetInfo(g);
+            if (target.validCount === 4 && target.annualAvg < 6) {
+              const maStr = target.annualAvg.toFixed(1).replace('.', ',');
+              if (target.hasFinalExam && target.finalAverage !== null) {
+                const nfStr = target.finalExamVal.toFixed(1).replace('.', ',');
+                const mfStr = target.finalAverage.toFixed(1).replace('.', ',');
+                return `${g.subject}: M.A ${maStr} | Final ${nfStr} | M.F ${mfStr} (${target.finalAverage >= 5 ? 'Aprov.' : 'Ret.'})`;
+              }
+              return `${g.subject}: M.A ${maStr} | Final: S/N`;
+            }
+            if (target.hasFinalExam && target.finalAverage !== null) {
+              return `${g.subject}: Final ${target.finalExamVal.toFixed(1).replace('.', ',')} | M.F ${target.finalAverage.toFixed(1).replace('.', ',')}`;
+            }
+            return null;
+          })
+          .filter(Boolean) as string[];
+
+        const retainedSubjects = s.grades
+          .filter((g) => computeSubjectDisplay(g, 'all', 'final').isBelowAverage)
+          .map((g) => {
+            const info = computeSubjectDisplay(g, 'all', 'final');
+            return `${g.subject} (${info.display.replace('.', ',')})`;
+          });
+
+        return [
+          s.name,
+          s.criticalCount.toString(),
+          getAnnualStatusLabel(s),
+          !hasAnyLaunched ? 'Sem notas lançadas' : finalDetails.join('\n') || 'Aprovado direto (sem final)',
+          !hasAnyLaunched ? 'Sem notas lançadas' : retainedSubjects.join(', ') || '-',
+        ];
+      });
+
+      autoTable(doc, {
+        startY: 39,
+        head: [[
+          'Aluno',
+          'Retidas',
+          'Resultado Final',
+          'Avaliações Finais (M. Anual / Nota da Final / M. Final)',
+          'Disciplinas Retidas (Pós-Final)',
+        ]],
+        body: tableData,
+        headStyles: { fillColor: [5, 150, 105], fontSize: 9 },
+        bodyStyles: { fontSize: 8.5, valign: 'middle' },
+        columnStyles: {
+          0: { cellWidth: 52, fontStyle: 'bold' },
+          1: { cellWidth: 18, halign: 'center' },
+          2: { cellWidth: 42 },
+          3: { cellWidth: 96 },
+        },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+        didParseCell: (data) => {
+          if (data.section === 'body' && data.column.index === 2) {
+            const text = data.cell.text[0] || '';
+            if (text === 'RETENÇÃO') data.cell.styles.textColor = [239, 68, 68];
+            if (text === 'PROG. PARCIAL' || text === 'PROG. PARCIAL (CONSELHO)') data.cell.styles.textColor = [234, 88, 12];
+            if (text === 'DELIBERAÇÃO (1 DISC.)') data.cell.styles.textColor = [245, 158, 11];
+            if (text === 'PROMOVIDO' || text === 'PROMOVIDO (CONSELHO)') data.cell.styles.textColor = [16, 185, 129];
+            data.cell.styles.fontStyle = 'bold';
+          }
+        },
+      });
+
+      doc.save(`Conselho_${selectedClass}_Resultado_Final.pdf`);
+      return;
+    }
+
+    // Bimester export (1º–4º Bim)
     doc.setFontSize(20);
     doc.setTextColor(30, 41, 59);
     doc.text('Ata de Conselho de Classe', 14, 22);
-    
-    const periodLabel = selectedBimester === 'all'
-      ? (averageMode === 'annual' ? 'Média Anual' : 'Média Final')
-      : `${selectedBimester}º Bim`;
 
+    const periodLabel = `${selectedBimester}º Bimestre`;
     doc.setFontSize(12);
     doc.setTextColor(100, 116, 139);
     doc.text(`Turma: ${selectedClass} | Período: ${periodLabel}`, 14, 32);
     doc.text(`Data: ${now}`, 14, 38);
 
-    const tableData = students
-      .filter(s => filterStatus === 'all' || s.status === filterStatus)
-      .map(s => {
-        const criticalSubjects = s.grades
-          .filter(g => computeSubjectDisplay(g, selectedBimester, averageMode).isBelowAverage)
-          .map(g => g.subject);
+    const tableData = exportStudents.map((s) => {
+      const criticalSubjects = s.grades
+        .filter((g) => computeSubjectDisplay(g, selectedBimester, averageMode).isBelowAverage)
+        .map((g) => g.subject);
 
-        const decisionKey = `${selectedClass}::${s.name}`;
-        const decision = deliberationDecisions[decisionKey];
-
-        const statusLabel = isAnnualMode
-          ? (s.status === 'retention'
-              ? 'RETENÇÃO'
-              : s.status === 'partial_progression'
-                ? 'PROG. PARCIAL'
-                : s.status === 'deliberation'
-                  ? (decision === 'promover'
-                      ? 'PROMOVIDO (CONSELHO)'
-                      : decision === 'prog_parcial'
-                        ? 'PROG. PARCIAL (CONSELHO)'
-                        : 'DELIBERAÇÃO (1 DISC.)')
-                  : 'PROMOVIDO')
-          : (s.status === 'critical'
-              ? 'CRÍTICO'
-              : s.status === 'warning'
-                ? 'ATENÇÃO'
-                : s.status === 'infrequente'
-                  ? 'INFREQUENTE'
-                  : 'REGULAR');
-
-        return [
-          s.name,
-          s.criticalCount.toString(),
-          statusLabel,
-          criticalSubjects.join(', ') || '-'
-        ];
-      });
+      return [
+        s.name,
+        s.criticalCount.toString(),
+        getBimesterStatusLabel(s),
+        criticalSubjects.join(', ') || '-',
+      ];
+    });
 
     autoTable(doc, {
       startY: 45,
@@ -528,17 +712,16 @@ export default function ManagementClassCouncil() {
       didParseCell: (data) => {
         if (data.section === 'body' && data.column.index === 2) {
           const text = data.cell.text[0] || '';
-          if (text === 'CRÍTICO' || text === 'RETENÇÃO') data.cell.styles.textColor = [239, 68, 68];
-          if (text === 'PROG. PARCIAL' || text === 'PROG. PARCIAL (CONSELHO)') data.cell.styles.textColor = [234, 88, 12];
-          if (text === 'ATENÇÃO' || text === 'DELIBERAÇÃO (1 DISC.)') data.cell.styles.textColor = [245, 158, 11];
-          if (text === 'REGULAR' || text === 'PROMOVIDO' || text === 'PROMOVIDO (CONSELHO)') data.cell.styles.textColor = [16, 185, 129];
+          if (text === 'CRÍTICO') data.cell.styles.textColor = [239, 68, 68];
+          if (text === 'ATENÇÃO') data.cell.styles.textColor = [245, 158, 11];
+          if (text === 'REGULAR') data.cell.styles.textColor = [16, 185, 129];
           if (text === 'INFREQUENTE') data.cell.styles.textColor = [100, 116, 139];
           data.cell.styles.fontStyle = 'bold';
         }
-      }
+      },
     });
 
-    doc.save(`Conselho_${selectedClass}_Bim${selectedBimester}.pdf`);
+    doc.save(`Conselho_${selectedClass}_${selectedBimester}Bim.pdf`);
   };
 
   const totalMissingGradesInClass = students.reduce((acc, s) => {
@@ -694,7 +877,9 @@ export default function ManagementClassCouncil() {
                       className="flex items-center gap-2 bg-slate-800 text-white px-6 py-2 rounded-xl font-bold text-sm hover:bg-slate-700 transition-all shadow-lg shadow-slate-800/20"
                     >
                       <FileText size={18} />
-                      Exportar
+                      {isAnnualMode
+                        ? (averageMode === 'annual' ? 'Exportar PDF Anual' : 'Exportar PDF Final')
+                        : 'Exportar PDF'}
                     </button>
                   </div>
 
