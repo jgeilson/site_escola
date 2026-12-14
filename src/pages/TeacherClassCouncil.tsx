@@ -164,7 +164,6 @@ export default function TeacherClassCouncil() {
   const [filterSubject, setFilterSubject] = useState<string | null>(null);
   const [selectedBimester, setSelectedBimester] = useState<'all' | '1' | '2' | '3' | '4'>('all');
   const [averageMode, setAverageMode] = useState<AverageMode>('annual');
-  const [deliberationDecisions, setDeliberationDecisions] = useState<Record<string, 'promover' | 'prog_parcial'>>({});
   const [showStats, setShowStats] = useState(false);
   const [detailModal, setDetailModal] = useState<{
     studentName: string;
@@ -2564,8 +2563,6 @@ export default function TeacherClassCouncil() {
                         {filteredStudents.length > 0 ? (
                           filteredStudents.map((student, idx) => {
                             const studentMissingCount = student.grades.filter(g => checkIsMissing(g, selectedBimester)).length;
-                            const decisionKey = `${selectedClass}::${student.name}`;
-                            const decision = deliberationDecisions[decisionKey];
 
                             return (
                               <tr key={idx} className="group hover:bg-slate-50/80 transition-all duration-200">
@@ -2608,52 +2605,14 @@ export default function TeacherClassCouncil() {
                                       </p>
                                     </div>
                                   ) : student.status === 'deliberation' ? (
-                                    <div className="flex flex-col gap-1.5">
+                                    <div className="flex flex-col gap-1">
                                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 text-[11px] font-black uppercase tracking-wider border border-amber-200 w-fit">
                                         <div className="size-1.5 rounded-full bg-amber-500" />
-                                        {decision === 'promover'
-                                          ? 'Promovido'
-                                          : decision === 'prog_parcial'
-                                            ? 'Prog. Parcial'
-                                            : 'Deliberação'}
+                                        Deliberação
                                       </span>
                                       <p className="text-[10px] font-bold text-amber-500 ml-1">
                                         1 disciplina{student.incompleteCount > 0 ? ` • ${student.incompleteCount} em aberto` : ''}
                                       </p>
-                                      <div className="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg w-fit">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setDeliberationDecisions(prev => ({
-                                              ...prev,
-                                              [decisionKey]: prev[decisionKey] === 'promover' ? undefined as any : 'promover'
-                                            }))
-                                          }
-                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
-                                            decision === 'promover'
-                                              ? 'bg-emerald-600 text-white shadow-sm'
-                                              : 'text-slate-500 hover:text-slate-800'
-                                          }`}
-                                        >
-                                          Promover
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setDeliberationDecisions(prev => ({
-                                              ...prev,
-                                              [decisionKey]: prev[decisionKey] === 'prog_parcial' ? undefined as any : 'prog_parcial'
-                                            }))
-                                          }
-                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
-                                            decision === 'prog_parcial'
-                                              ? 'bg-orange-600 text-white shadow-sm'
-                                              : 'text-slate-500 hover:text-slate-800'
-                                          }`}
-                                        >
-                                          Prog. Parcial
-                                        </button>
-                                      </div>
                                     </div>
                                   ) : student.status === 'critical' ? (
                                     <div className="flex flex-col gap-1">
