@@ -13,7 +13,9 @@ import {
   Filter,
   X,
   Target,
-  AlertCircle
+  AlertCircle,
+  BarChart3,
+  TrendingUp
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import jsPDF from 'jspdf';
@@ -358,25 +360,93 @@ export default function TeacherClassCouncil() {
     // General Class Average
     let totalGradesSum = 0;
     let totalGradesCount = 0;
-    
-    // Subject Ranking
+
+    // Subject Ranking & Raio-X enrichment
     const subjectFailureCount: { [key: string]: number } = {};
-    
+    const subjectMetrics: {
+      [key: string]: {
+        sum: number;
+        launched: number;
+        closed: number;
+        approvedClosed: number;
+        below5: number;
+        overTen: number;
+      };
+    } = {};
+
     // Area Averages
-    const areaGrades: { [key: string]: { sum: number, count: number } } = {
+    const areaGrades: { [key: string]: { sum: number; count: number } } = {
       'Matemática': { sum: 0, count: 0 },
       'Ciências da Natureza': { sum: 0, count: 0 },
       'Ciências Humanas': { sum: 0, count: 0 },
       'Linguagens': { sum: 0, count: 0 }
     };
 
+    // Bimester Evolution across 1..4
+    const bimAcc = [1, 2, 3, 4].map((bimNum) => ({
+      bimNum,
+      sum: 0,
+      launched: 0,
+      passing: 0,
+      totalPairs: 0,
+    }));
+
+    // Grade distribution & mode-specific diagnostics
+    const bandCounts = [0, 0, 0, 0];
+    let totalPairsAll = 0;
+    let closedAnnualPairs = 0;
+    let annualFinalCases = 0;
+    let viableFinalCases = 0;
+    let overTenFinalCases = 0;
+    let viableNeedSum = 0;
+    let openAnnualPairs = 0;
+
+    let closedFinalOutcomePairs = 0;
+    let examEligible = 0;
+    let examTaken = 0;
+    let recoveredInFinal = 0;
+    let failedInFinal = 0;
+    let missingFinalExam = 0;
+
+    let bimLaunchedCount = 0;
+    let bimMissingCount = 0;
+    let bimAbove6Count = 0;
+    let bimBelow5Count = 0;
+
     students.forEach(student => {
+      const studentHasAnyAnnual = student.grades.some(
+        (g) => computeSubjectDisplay(g, 'all', 'final').hasAnyLaunched
+      );
+
       student.grades.forEach(g => {
+        totalPairsAll++;
+        const subjStat = subjectMetrics[g.subject] || {
+          sum: 0,
+          launched: 0,
+          closed: 0,
+          approvedClosed: 0,
+          below5: 0,
+          overTen: 0,
+        };
+
+        // Accumulate 1..4 bimester stats
+        [1, 2, 3, 4].forEach((bNum, idx) => {
+          bimAcc[idx].totalPairs++;
+          const bv = parseBimesterValue(g[`b${bNum}` as keyof SubjectGrade] as string);
+          if (!isNaN(bv)) {
+            bimAcc[idx].sum += bv;
+            bimAcc[idx].launched++;
+            if (bv >= 6) bimAcc[idx].passing++;
+          }
+        });
+
         const info = computeSubjectDisplay(g, selectedBimester, averageMode);
         if (info.value >= 0) {
           const val = info.value;
           totalGradesSum += val;
           totalGradesCount++;
+          subjStat.sum += val;
+          subjStat.launched++;
 
           const area = getAreaForSubject(g.subject);
           if (areaGrades[area]) {
@@ -388,15 +458,108 @@ export default function TeacherClassCouncil() {
             subjectFailureCount[g.subject] = (subjectFailureCount[g.subject] || 0) + 1;
           }
         }
+
+        if (isAnnualMode) {
+          const target = computeAnnualTargetInfo(g);
+          if (averageMode === 'annual') {
+            if (target.validCount === 4) {
+              closedAnnualPairs++;
+              subjStat.closed++;
+              if (target.annualAvg < 4) bandCounts[0]++;
+              else if (target.annualAvg < 6) bandCounts[1]++;
+              else if (target.annualAvg < 8) bandCounts[2]++;
+              else bandCounts[3]++;
+
+              if (target.annualAvg >= 6) {
+                subjStat.approvedClosed++;
+              } else {
+                annualFinalCases++;
+                if (target.neededFinal > 10) {
+                  overTenFinalCases++;
+                  subjStat.overTen++;
+                } else {
+                  viableFinalCases++;
+                  viableNeedSum += target.neededFinal;
+                }
+              }
+            } else {
+              openAnnualPairs++;
+            }
+          } else if (studentHasAnyAnnual && target.validCount === 4) {
+            closedFinalOutcomePairs++;
+            subjStat.closed++;
+            if (target.annualAvg >= 6) {
+              subjStat.approvedClosed++;
+              if (target.annualAvg < 8) bandCounts[2]++;
+              else bandCounts[3]++;
+            } else {
+              examEligible++;
+              if (target.hasFinalExam && target.finalAverage !== null) {
+                examTaken++;
+                if (target.finalAverage >= 5) {
+                  recoveredInFinal++;
+                  subjStat.approvedClosed++;
+                  if (target.finalAverage < 6) bandCounts[1]++;
+                  else if (target.finalAverage < 8) bandCounts[2]++;
+                  else bandCounts[3]++;
+                } else {
+                  failedInFinal++;
+                  subjStat.below5++;
+                  bandCounts[0]++;
+                }
+              } else {
+                missingFinalExam++;
+                subjStat.below5++;
+                bandCounts[0]++;
+              }
+            }
+          }
+        } else {
+          const bimVal = parseBimesterValue(g[`b${selectedBimester}` as keyof SubjectGrade] as string);
+          if (isNaN(bimVal)) {
+            bimMissingCount++;
+          } else {
+            bimLaunchedCount++;
+            subjStat.closed++;
+            if (bimVal < 4) bandCounts[0]++;
+            else if (bimVal < 6) bandCounts[1]++;
+            else if (bimVal < 8) bandCounts[2]++;
+            else bandCounts[3]++;
+
+            if (bimVal < 5) {
+              bimBelow5Count++;
+              subjStat.below5++;
+            }
+            if (bimVal >= 6) {
+              bimAbove6Count++;
+              subjStat.approvedClosed++;
+            }
+          }
+        }
+
+        subjectMetrics[g.subject] = subjStat;
       });
     });
 
     const classAverage = totalGradesCount > 0 ? (totalGradesSum / totalGradesCount).toFixed(1) : '0.0';
     const classAvgNum = parseFloat(classAverage);
-    
+
     const sortedSubjects = Object.entries(subjectFailureCount)
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 5);
+      .slice(0, 5)
+      .map(([subject, count]) => {
+        const m = subjectMetrics[subject];
+        const avgStr = m && m.launched > 0 ? (m.sum / m.launched).toFixed(1) : '-';
+        const passRatePct = m && m.closed > 0 ? Math.round((m.approvedClosed / m.closed) * 100) : null;
+        return {
+          subject,
+          count,
+          avgStr,
+          passRatePct,
+          below5: m?.below5 || 0,
+          overTen: m?.overTen || 0,
+        };
+      });
 
     const areaAverages = Object.entries(areaGrades).map(([name, data]) => {
       const avg = data.count > 0 ? (data.sum / data.count).toFixed(1) : '0.0';
@@ -413,12 +576,94 @@ export default function TeacherClassCouncil() {
       .filter(a => a.count > 0)
       .sort((a, b) => parseFloat(a.avg) - parseFloat(b.avg))[0] || null;
 
+    const allBimesterEvolution = bimAcc.map((b) => ({
+      bimNum: b.bimNum,
+      avg: b.launched > 0 ? b.sum / b.launched : null,
+      launchPct: b.totalPairs > 0 ? Math.round((b.launched / b.totalPairs) * 100) : 0,
+      passPct: b.launched > 0 ? Math.round((b.passing / b.launched) * 100) : 0,
+    }));
+
+    const currBimNum = !isAnnualMode ? parseInt(selectedBimester, 10) : 4;
+    const visibleBimesters = isAnnualMode
+      ? allBimesterEvolution
+      : allBimesterEvolution.filter(
+          (b) => b.bimNum === currBimNum || (b.bimNum < currBimNum && b.avg !== null)
+        );
+
+    let evolutionDelta: { diff: number; label: string } | null = null;
+    if (isAnnualMode) {
+      const b1 = allBimesterEvolution[0]?.avg;
+      const b4 = allBimesterEvolution[3]?.avg;
+      if (b1 !== null && b4 !== null) {
+        evolutionDelta = { diff: b4 - b1, label: '1º → 4º Bim' };
+      }
+    } else {
+      const currEntry = visibleBimesters.find((b) => b.bimNum === currBimNum);
+      const prevEntries = visibleBimesters.filter((b) => b.bimNum < currBimNum && b.avg !== null);
+      const prevEntry = prevEntries.length > 0 ? prevEntries[prevEntries.length - 1] : null;
+      if (currEntry && currEntry.avg !== null && prevEntry && prevEntry.avg !== null) {
+        evolutionDelta = { diff: currEntry.avg - prevEntry.avg, label: `vs ${prevEntry.bimNum}º Bim` };
+      }
+    }
+
+    const bandTotal = isAnnualMode
+      ? averageMode === 'annual'
+        ? closedAnnualPairs
+        : closedFinalOutcomePairs
+      : bimLaunchedCount;
+
+    const gradeBands =
+      isAnnualMode && averageMode === 'final'
+        ? [
+            { label: '< 5,0 (Ret.)', count: bandCounts[0], pct: bandTotal > 0 ? Math.round((bandCounts[0] / bandTotal) * 100) : 0, barClass: 'bg-red-500', textClass: 'text-red-600' },
+            { label: '5,0 - 5,9', count: bandCounts[1], pct: bandTotal > 0 ? Math.round((bandCounts[1] / bandTotal) * 100) : 0, barClass: 'bg-amber-500', textClass: 'text-amber-600' },
+            { label: '6,0 - 7,9', count: bandCounts[2], pct: bandTotal > 0 ? Math.round((bandCounts[2] / bandTotal) * 100) : 0, barClass: 'bg-sky-500', textClass: 'text-sky-600' },
+            { label: '8,0 - 10', count: bandCounts[3], pct: bandTotal > 0 ? Math.round((bandCounts[3] / bandTotal) * 100) : 0, barClass: 'bg-emerald-500', textClass: 'text-emerald-600' },
+          ]
+        : [
+            { label: '0,0 - 3,9', count: bandCounts[0], pct: bandTotal > 0 ? Math.round((bandCounts[0] / bandTotal) * 100) : 0, barClass: 'bg-red-500', textClass: 'text-red-600' },
+            { label: '4,0 - 5,9', count: bandCounts[1], pct: bandTotal > 0 ? Math.round((bandCounts[1] / bandTotal) * 100) : 0, barClass: 'bg-amber-500', textClass: 'text-amber-600' },
+            { label: '6,0 - 7,9', count: bandCounts[2], pct: bandTotal > 0 ? Math.round((bandCounts[2] / bandTotal) * 100) : 0, barClass: 'bg-sky-500', textClass: 'text-sky-600' },
+            { label: '8,0 - 10', count: bandCounts[3], pct: bandTotal > 0 ? Math.round((bandCounts[3] / bandTotal) * 100) : 0, barClass: 'bg-emerald-500', textClass: 'text-emerald-600' },
+          ];
+
     return {
       approvalRate,
       classAverage,
       sortedSubjects,
       areaAverages,
-      mostCriticalArea
+      mostCriticalArea,
+      visibleBimesters,
+      evolutionDelta,
+      gradeBands,
+      bandTotal,
+      totalPairsAll,
+      annualInsights: {
+        closedAnnualPairs,
+        openAnnualPairs,
+        annualFinalCases,
+        viableFinalCases,
+        overTenFinalCases,
+        viableNeedAvg: viableFinalCases > 0 ? (viableNeedSum / viableFinalCases).toFixed(1) : null,
+        closedPct: totalPairsAll > 0 ? Math.round((closedAnnualPairs / totalPairsAll) * 100) : 0,
+      },
+      finalInsights: {
+        examEligible,
+        examTaken,
+        recoveredInFinal,
+        failedInFinal,
+        missingFinalExam,
+        recoveryRatePct: examTaken > 0 ? Math.round((recoveredInFinal / examTaken) * 100) : 0,
+      },
+      bimesterInsights: {
+        launchedCount: bimLaunchedCount,
+        missingCount: bimMissingCount,
+        above6Count: bimAbove6Count,
+        below5Count: bimBelow5Count,
+        launchPct: totalPairsAll > 0 ? Math.round((bimLaunchedCount / totalPairsAll) * 100) : 0,
+        passPct: bimLaunchedCount > 0 ? Math.round((bimAbove6Count / bimLaunchedCount) * 100) : 0,
+        below5Pct: bimLaunchedCount > 0 ? Math.round((bimBelow5Count / bimLaunchedCount) * 100) : 0,
+      },
     };
   })();
 
@@ -2240,136 +2485,393 @@ export default function TeacherClassCouncil() {
                           exit={{ opacity: 0, height: 0 }}
                           className="overflow-hidden"
                         >
-                          <div className="grid lg:grid-cols-2 gap-4 pt-4">
-                            {/* Left: General Stats */}
-                            <div className="bg-slate-800 text-white rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
-                              <div className="absolute top-0 right-0 p-8 opacity-10">
-                                <School size={120} />
+                          <div className="space-y-4 pt-4">
+                            <div className="grid lg:grid-cols-2 gap-4">
+                              {/* Left: General Stats */}
+                              <div className="bg-slate-800 text-white rounded-3xl p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
+                                <div className="absolute top-0 right-0 p-8 opacity-10">
+                                  <School size={120} />
+                                </div>
+                                <div className="relative z-10 flex flex-col h-full">
+                                  <div className="flex items-center justify-between mb-8">
+                                    <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                                      <Target size={14} className="text-primary" />
+                                      Métricas da Turma
+                                    </h3>
+                                    {stats.mostCriticalArea && (
+                                      <span className="text-[9px] bg-red-500/20 text-red-300 px-2 py-1 rounded-full border border-red-500/30 font-black uppercase tracking-wider">
+                                        {stats.mostCriticalArea.name} em Alerta
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="grid grid-cols-2 gap-4 mb-10">
+                                    <div className="bg-white/5 backdrop-blur-sm rounded-2xl p-4 border border-white/10">
+                                      <p className="text-3xl font-black text-white mb-1">{stats.approvalRate}%</p>
+                                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Aprovação Imediata</p>
+                                    </div>
+                                    <div className="bg-white/5 backdrop-blur-sm rounded-2xl p-4 border border-white/10">
+                                      <p className="text-3xl font-black text-white mb-1">{stats.classAverage}</p>
+                                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Média Geral</p>
+                                    </div>
+                                  </div>
+
+                                  <div className="mt-auto space-y-4">
+                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-white/5 pb-2">Desempenho por Área</p>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4">
+                                      {stats.areaAverages.map(area => (
+                                        <div key={area.name} className="group">
+                                          <div className="flex items-center justify-between mb-1.5">
+                                            <span className="text-[11px] font-bold text-slate-300 truncate">{area.name}</span>
+                                            <span className={`text-xs font-black ${parseFloat(area.avg) >= 6 ? 'text-emerald-400' : parseFloat(area.avg) >= 5 ? 'text-amber-400' : 'text-red-400'}`}>
+                                              {area.avg}
+                                            </span>
+                                          </div>
+                                          <div className="h-1 bg-white/5 rounded-full overflow-hidden">
+                                            <motion.div
+                                              initial={{ width: 0 }}
+                                              animate={{ width: `${(parseFloat(area.avg) / 10) * 100}%` }}
+                                              className={`h-full rounded-full ${parseFloat(area.avg) >= 6 ? 'bg-emerald-500' : parseFloat(area.avg) >= 5 ? 'bg-amber-500' : 'bg-red-500'}`}
+                                            />
+                                          </div>
+                                          {area.deviation !== 0 && (
+                                            <p className={`text-[9px] font-black mt-1 ${area.deviation > 0 ? 'text-emerald-400/70' : 'text-red-400/70'}`}>
+                                              {area.deviation > 0 ? '↑' : '↓'} {Math.abs(area.deviation).toFixed(1)} pts em relação à média
+                                            </p>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                </div>
                               </div>
-                              <div className="relative z-10 flex flex-col h-full">
-                                <div className="flex items-center justify-between mb-8">
-                                  <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                                    <Target size={14} className="text-primary" />
-                                    Métricas da Turma
-                                  </h3>
-                                  {stats.mostCriticalArea && (
-                                    <span className="text-[9px] bg-red-500/20 text-red-300 px-2 py-1 rounded-full border border-red-500/30 font-black uppercase tracking-wider">
-                                      {stats.mostCriticalArea.name} em Alerta
+
+                              {/* Right: Risk Ranking enriched with Raio-X metrics */}
+                              <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm flex flex-col">
+                                <div className="flex items-center justify-between mb-6">
+                                  <div className="flex items-center gap-2">
+                                    <AlertTriangle size={14} className="text-red-500" />
+                                    <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">Ranking de Risco</h3>
+                                  </div>
+                                  {filterSubject && (
+                                    <button
+                                      onClick={() => setFilterSubject(null)}
+                                      className="text-[10px] font-black text-primary uppercase bg-primary/5 px-2 py-1 rounded-lg hover:bg-primary/10 transition-colors"
+                                    >
+                                      Ver Todos
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="space-y-2 flex-grow">
+                                  {stats.sortedSubjects.length > 0 ? (
+                                    stats.sortedSubjects.map((item, idx) => (
+                                      <button
+                                        key={item.subject}
+                                        onClick={() => setFilterSubject(item.subject === filterSubject ? null : item.subject)}
+                                        className={`w-full flex items-center justify-between p-3 rounded-2xl transition-all border ${
+                                          filterSubject === item.subject
+                                            ? 'bg-primary border-primary text-white shadow-lg shadow-primary/20 scale-[1.02]'
+                                            : 'bg-slate-50 border-transparent hover:border-slate-200 hover:bg-white active:scale-95'
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-3 min-w-0">
+                                          <div className={`size-8 rounded-xl flex items-center justify-center text-[11px] font-black shadow-sm shrink-0 ${
+                                            filterSubject === item.subject ? 'bg-white/20 text-white' : 'bg-white text-slate-800'
+                                          }`}>
+                                            #{idx + 1}
+                                          </div>
+                                          <div className="text-left min-w-0">
+                                            <p className="font-black text-sm text-inherit tracking-tight truncate">{item.subject}</p>
+                                            <p className={`text-[10px] truncate ${filterSubject === item.subject ? 'text-white/75' : 'text-slate-400'}`}>
+                                              {((item.count / students.length) * 100).toFixed(0)}% da turma • Média {item.avgStr}
+                                              {item.passRatePct !== null ? ` • ${item.passRatePct}% aprov.` : ''}
+                                              {isAnnualMode && averageMode === 'annual' && item.overTen > 0 ? ` • ${item.overTen} >10,0` : ''}
+                                              {(!isAnnualMode || averageMode === 'final') && item.below5 > 0 ? ` • ${item.below5} <5,0` : ''}
+                                            </p>
+                                          </div>
+                                        </div>
+                                        <div className="flex flex-col items-end gap-1.5 min-w-[70px] shrink-0 ml-2">
+                                          <span className={`text-xs font-black ${
+                                            filterSubject === item.subject ? 'text-white' : 'text-red-600'
+                                          }`}>{item.count} alunos</span>
+                                          <div className={`w-16 h-1 rounded-full overflow-hidden ${
+                                            filterSubject === item.subject ? 'bg-white/20' : 'bg-slate-200'
+                                          }`}>
+                                            <motion.div
+                                              initial={{ width: 0 }}
+                                              animate={{ width: `${(item.count / students.length) * 100}%` }}
+                                              className={`h-full ${filterSubject === item.subject ? 'bg-white' : 'bg-red-500'}`}
+                                            />
+                                          </div>
+                                        </div>
+                                      </button>
+                                    ))
+                                  ) : (
+                                    <div className="flex flex-col items-center justify-center py-12 text-center">
+                                      <div className="size-12 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center mb-3">
+                                        <CheckCircle2 size={24} />
+                                      </div>
+                                      <p className="text-sm font-black text-slate-600">Excelência Acadêmica!</p>
+                                      <p className="text-xs text-slate-400 px-4">Nenhuma disciplina possui alunos com média abaixo de 6.0.</p>
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-center gap-2">
+                                  <Filter size={12} className="text-slate-400" />
+                                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Clique na disciplina para filtrar a lista</p>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Complementary Statistical Study Row */}
+                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                              {/* Card 1: Evolução Bimestral */}
+                              <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm flex flex-col justify-between">
+                                <div className="flex items-center justify-between gap-2 mb-4">
+                                  <div className="flex items-center gap-2">
+                                    <TrendingUp size={14} className="text-primary" />
+                                    <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+                                      Evolução Bimestral
+                                    </h4>
+                                  </div>
+                                  {stats.evolutionDelta && (
+                                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-lg ${
+                                      stats.evolutionDelta.diff >= 0
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : 'bg-red-50 text-red-700'
+                                    }`}>
+                                      {stats.evolutionDelta.diff >= 0 ? '+' : ''}
+                                      {stats.evolutionDelta.diff.toFixed(1).replace('.', ',')} pts ({stats.evolutionDelta.label})
                                     </span>
                                   )}
                                 </div>
 
-                                <div className="grid grid-cols-2 gap-4 mb-10">
-                                  <div className="bg-white/5 backdrop-blur-sm rounded-2xl p-4 border border-white/10">
-                                    <p className="text-3xl font-black text-white mb-1">{stats.approvalRate}%</p>
-                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Aprovação Imediata</p>
-                                  </div>
-                                  <div className="bg-white/5 backdrop-blur-sm rounded-2xl p-4 border border-white/10">
-                                    <p className="text-3xl font-black text-white mb-1">{stats.classAverage}</p>
-                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Média Geral</p>
-                                  </div>
-                                </div>
-                                
-                                <div className="mt-auto space-y-4">
-                                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-white/5 pb-2">Desempenho por Área</p>
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4">
-                                    {stats.areaAverages.map(area => (
-                                      <div key={area.name} className="group">
-                                        <div className="flex items-center justify-between mb-1.5">
-                                          <span className="text-[11px] font-bold text-slate-300 truncate">{area.name}</span>
-                                          <span className={`text-xs font-black ${parseFloat(area.avg) >= 6 ? 'text-emerald-400' : parseFloat(area.avg) >= 5 ? 'text-amber-400' : 'text-red-400'}`}>
-                                            {area.avg}
-                                          </span>
-                                        </div>
-                                        <div className="h-1 bg-white/5 rounded-full overflow-hidden">
-                                          <motion.div 
-                                            initial={{ width: 0 }}
-                                            animate={{ width: `${(parseFloat(area.avg) / 10) * 100}%` }}
-                                            className={`h-full rounded-full ${parseFloat(area.avg) >= 6 ? 'bg-emerald-500' : parseFloat(area.avg) >= 5 ? 'bg-amber-500' : 'bg-red-500'}`}
-                                          />
-                                        </div>
-                                        {area.deviation !== 0 && (
-                                          <p className={`text-[9px] font-black mt-1 ${area.deviation > 0 ? 'text-emerald-400/70' : 'text-red-400/70'}`}>
-                                            {area.deviation > 0 ? '↑' : '↓'} {Math.abs(area.deviation).toFixed(1)} pts em relação à média
-                                          </p>
-                                        )}
+                                <div className={`grid gap-2.5 ${
+                                  stats.visibleBimesters.length === 1
+                                    ? 'grid-cols-1'
+                                    : stats.visibleBimesters.length === 2
+                                    ? 'grid-cols-2'
+                                    : stats.visibleBimesters.length === 3
+                                    ? 'grid-cols-3'
+                                    : 'grid-cols-2 sm:grid-cols-4'
+                                }`}>
+                                  {stats.visibleBimesters.map((bim) => {
+                                    const isActiveBim = !isAnnualMode && bim.bimNum === parseInt(selectedBimester, 10);
+                                    return (
+                                      <div
+                                        key={bim.bimNum}
+                                        className={`rounded-2xl p-3 border transition-colors ${
+                                          isActiveBim
+                                            ? 'bg-slate-800 border-slate-800 text-white'
+                                            : 'bg-slate-50 border-slate-100 text-slate-800'
+                                        }`}
+                                      >
+                                        <p className={`text-[10px] font-black uppercase tracking-wider ${
+                                          isActiveBim ? 'text-slate-300' : 'text-slate-400'
+                                        }`}>
+                                          {bim.bimNum}º Bim
+                                        </p>
+                                        <p className="text-xl font-black mt-0.5">
+                                          {bim.avg !== null ? bim.avg.toFixed(1).replace('.', ',') : 'S/N'}
+                                        </p>
+                                        <p className={`text-[10px] font-bold mt-0.5 ${
+                                          isActiveBim ? 'text-slate-300' : 'text-slate-500'
+                                        }`}>
+                                          {bim.avg !== null ? `${bim.passPct}% ≥6 • ${bim.launchPct}%` : 'Sem notas'}
+                                        </p>
                                       </div>
-                                    ))}
-                                  </div>
+                                    );
+                                  })}
                                 </div>
-                              </div>
-                            </div>
-  
-                                                   <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm flex flex-col">
-                              <div className="flex items-center justify-between mb-6">
-                                <div className="flex items-center gap-2">
-                                  <AlertTriangle size={14} className="text-red-500" />
-                                  <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">Ranking de Risco</h3>
-                                </div>
-                                {filterSubject && (
-                                  <button 
-                                    onClick={() => setFilterSubject(null)}
-                                    className="text-[10px] font-black text-primary uppercase bg-primary/5 px-2 py-1 rounded-lg hover:bg-primary/10 transition-colors"
-                                  >
-                                    Ver Todos
-                                  </button>
+
+                                {!isAnnualMode && stats.visibleBimesters.length === 1 && (
+                                  <p className="text-[10px] text-slate-400 font-medium mt-3">
+                                    Sem bimestres anteriores lançados para comparação.
+                                  </p>
                                 )}
                               </div>
-                              <div className="space-y-2 flex-grow">
-                                {stats.sortedSubjects.length > 0 ? (
-                                  stats.sortedSubjects.map(([subject, count], idx) => (
-                                    <button
-                                      key={subject}
-                                      onClick={() => setFilterSubject(subject === filterSubject ? null : subject)}
-                                      className={`w-full flex items-center justify-between p-3 rounded-2xl transition-all border ${
-                                        filterSubject === subject 
-                                          ? 'bg-primary border-primary text-white shadow-lg shadow-primary/20 scale-[1.02]' 
-                                          : 'bg-slate-50 border-transparent hover:border-slate-200 hover:bg-white active:scale-95'
-                                      }`}
-                                    >
-                                      <div className="flex items-center gap-3">
-                                        <div className={`size-8 rounded-xl flex items-center justify-center text-[11px] font-black shadow-sm ${
-                                          filterSubject === subject ? 'bg-white/20 text-white' : 'bg-white text-slate-800'
-                                        }`}>
-                                          #{idx + 1}
-                                        </div>
-                                        <div className="text-left">
-                                          <p className="font-black text-sm text-inherit tracking-tight">{subject}</p>
-                                          <p className={`text-[10px] ${filterSubject === subject ? 'text-white/70' : 'text-slate-400'}`}>
-                                            {((count / students.length) * 100).toFixed(0)}% da turma
-                                          </p>
-                                        </div>
+
+                              {/* Card 2: Distribuição por Faixas de Nota */}
+                              <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm flex flex-col justify-between">
+                                <div className="flex items-center justify-between gap-2 mb-4">
+                                  <div className="flex items-center gap-2">
+                                    <BarChart3 size={14} className="text-slate-600" />
+                                    <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+                                      Distribuição de Notas
+                                    </h4>
+                                  </div>
+                                  <span className="text-[10px] font-bold text-slate-400">
+                                    {stats.bandTotal} {isAnnualMode ? 'fechadas' : 'lançadas'}
+                                  </span>
+                                </div>
+
+                                <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden flex mb-4">
+                                  {stats.gradeBands.map((band) => (
+                                    <div
+                                      key={band.label}
+                                      style={{ width: `${stats.bandTotal > 0 ? (band.count / stats.bandTotal) * 100 : 0}%` }}
+                                      className={`${band.barClass} h-full transition-all duration-300`}
+                                      title={`${band.label}: ${band.count} (${band.pct}%)`}
+                                    />
+                                  ))}
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                  {stats.gradeBands.map((band) => (
+                                    <div key={band.label} className="bg-slate-50 rounded-2xl p-2.5 border border-slate-100">
+                                      <div className="flex items-center gap-1.5 mb-1">
+                                        <span className={`size-2 rounded-full ${band.barClass} shrink-0`} />
+                                        <span className="text-[10px] font-bold text-slate-500 truncate">{band.label}</span>
                                       </div>
-                                      <div className="flex flex-col items-end gap-1.5 min-w-[70px]">
-                                        <span className={`text-xs font-black ${
-                                          filterSubject === subject ? 'text-white' : 'text-red-600'
-                                        }`}>{count} alunos</span>
-                                        <div className={`w-16 h-1 rounded-full overflow-hidden ${
-                                          filterSubject === subject ? 'bg-white/20' : 'bg-slate-200'
-                                        }`}>
-                                          <motion.div 
-                                            initial={{ width: 0 }}
-                                            animate={{ width: `${(count / students.length) * 100}%` }}
-                                            className={`h-full ${filterSubject === subject ? 'bg-white' : 'bg-red-500'}`}
-                                          />
-                                        </div>
-                                      </div>
-                                    </button>
-                                  ))
-                                ) : (
-                                  <div className="flex flex-col items-center justify-center py-12 text-center">
-                                    <div className="size-12 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center mb-3">
-                                      <CheckCircle2 size={24} />
+                                      <p className={`text-lg font-black leading-tight ${band.textClass}`}>
+                                        {band.count}
+                                      </p>
+                                      <p className="text-[10px] font-bold text-slate-400">{band.pct}%</p>
                                     </div>
-                                    <p className="text-sm font-black text-slate-600">Excelência Acadêmica!</p>
-                                    <p className="text-xs text-slate-400 px-4">Nenhuma disciplina possui alunos com média abaixo de 6.0.</p>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {/* Card 3: Diagnóstico do Período */}
+                              {isAnnualMode ? (
+                                averageMode === 'annual' ? (
+                                  <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm flex flex-col justify-between">
+                                    <div className="flex items-center justify-between gap-2 mb-4">
+                                      <div className="flex items-center gap-2">
+                                        <AlertCircle size={14} className="text-amber-500" />
+                                        <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+                                          Viabilidade na Aval. Final
+                                        </h4>
+                                      </div>
+                                      <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-lg">
+                                        {stats.annualInsights.closedPct}% fechadas
+                                      </span>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-2.5">
+                                      <div className="bg-emerald-50/70 border border-emerald-100 rounded-2xl p-3">
+                                        <p className="text-[10px] font-black text-emerald-700 uppercase">Viáveis (≤ 10,0)</p>
+                                        <p className="text-xl font-black text-emerald-700 mt-0.5">
+                                          {stats.annualInsights.viableFinalCases}
+                                        </p>
+                                        <p className="text-[10px] font-bold text-emerald-600/80">
+                                          {stats.annualInsights.viableNeedAvg
+                                            ? `Média nec.: ${stats.annualInsights.viableNeedAvg.replace('.', ',')}`
+                                            : 'Sem ocorrências'}
+                                        </p>
+                                      </div>
+
+                                      <div className="bg-red-50/70 border border-red-100 rounded-2xl p-3">
+                                        <p className="text-[10px] font-black text-red-700 uppercase">Inviáveis (&gt; 10,0)</p>
+                                        <p className="text-xl font-black text-red-700 mt-0.5">
+                                          {stats.annualInsights.overTenFinalCases}
+                                        </p>
+                                        <p className="text-[10px] font-bold text-red-600/80">
+                                          de {stats.annualInsights.annualFinalCases} em Final
+                                        </p>
+                                      </div>
+                                    </div>
+
+                                    <p className="text-[10px] font-bold text-slate-400 mt-3">
+                                      Base fechada: {stats.annualInsights.closedAnnualPairs} de {stats.totalPairsAll} notas ({stats.annualInsights.openAnnualPairs} em aberto)
+                                    </p>
                                   </div>
-                                )}
-                              </div>
-                              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-center gap-2">
-                                <Filter size={12} className="text-slate-400" />
-                                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Clique na disciplina para filtrar a lista</p>
-                              </div>
+                                ) : (
+                                  <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm flex flex-col justify-between">
+                                    <div className="flex items-center justify-between gap-2 mb-4">
+                                      <div className="flex items-center gap-2">
+                                        <CheckCircle2 size={14} className="text-emerald-600" />
+                                        <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+                                          Efetividade da Final
+                                        </h4>
+                                      </div>
+                                      <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-lg">
+                                        {stats.finalInsights.examEligible} convocados
+                                      </span>
+                                    </div>
+
+                                    <div className="grid grid-cols-3 gap-2">
+                                      <div className="bg-emerald-50/70 border border-emerald-100 rounded-2xl p-2.5">
+                                        <p className="text-[10px] font-black text-emerald-700 uppercase">Recup.</p>
+                                        <p className="text-lg font-black text-emerald-700 mt-0.5">
+                                          {stats.finalInsights.recoveredInFinal}
+                                        </p>
+                                        <p className="text-[10px] font-bold text-emerald-600/80">
+                                          {stats.finalInsights.recoveryRatePct}% realiz.
+                                        </p>
+                                      </div>
+
+                                      <div className="bg-red-50/70 border border-red-100 rounded-2xl p-2.5">
+                                        <p className="text-[10px] font-black text-red-700 uppercase">Retidos</p>
+                                        <p className="text-lg font-black text-red-700 mt-0.5">
+                                          {stats.finalInsights.failedInFinal}
+                                        </p>
+                                        <p className="text-[10px] font-bold text-red-600/80">&lt; 5,0</p>
+                                      </div>
+
+                                      <div className="bg-slate-50 border border-slate-200 rounded-2xl p-2.5">
+                                        <p className="text-[10px] font-black text-slate-600 uppercase">Sem Final</p>
+                                        <p className="text-lg font-black text-slate-800 mt-0.5">
+                                          {stats.finalInsights.missingFinalExam}
+                                        </p>
+                                        <p className="text-[10px] font-bold text-slate-400">S/N</p>
+                                      </div>
+                                    </div>
+
+                                    <p className="text-[10px] font-bold text-slate-400 mt-3">
+                                      Realizaram a Final: {stats.finalInsights.examTaken} de {stats.finalInsights.examEligible} ocorrências
+                                    </p>
+                                  </div>
+                                )
+                              ) : (
+                                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm flex flex-col justify-between">
+                                  <div className="flex items-center justify-between gap-2 mb-4">
+                                    <div className="flex items-center gap-2">
+                                      <AlertCircle size={14} className="text-red-500" />
+                                      <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+                                        Raio-X do {selectedBimester}º Bimestre
+                                      </h4>
+                                    </div>
+                                    <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-lg">
+                                      {stats.bimesterInsights.launchPct}% lançado
+                                    </span>
+                                  </div>
+
+                                  <div className="grid grid-cols-3 gap-2">
+                                    <div className="bg-red-50/70 border border-red-100 rounded-2xl p-2.5">
+                                      <p className="text-[10px] font-black text-red-700 uppercase">Notas &lt; 5,0</p>
+                                      <p className="text-lg font-black text-red-700 mt-0.5">
+                                        {stats.bimesterInsights.below5Count}
+                                      </p>
+                                      <p className="text-[10px] font-bold text-red-600/80">
+                                        {stats.bimesterInsights.below5Pct}% lanç.
+                                      </p>
+                                    </div>
+
+                                    <div className="bg-amber-50/70 border border-amber-100 rounded-2xl p-2.5">
+                                      <p className="text-[10px] font-black text-amber-700 uppercase">Sem Nota</p>
+                                      <p className="text-lg font-black text-amber-700 mt-0.5">
+                                        {stats.bimesterInsights.missingCount}
+                                      </p>
+                                      <p className="text-[10px] font-bold text-amber-600/80">S/N</p>
+                                    </div>
+
+                                    <div className="bg-emerald-50/70 border border-emerald-100 rounded-2xl p-2.5">
+                                      <p className="text-[10px] font-black text-emerald-700 uppercase">Taxa ≥ 6,0</p>
+                                      <p className="text-lg font-black text-emerald-700 mt-0.5">
+                                        {stats.bimesterInsights.passPct}%
+                                      </p>
+                                      <p className="text-[10px] font-bold text-emerald-600/80">
+                                        {stats.bimesterInsights.above6Count} notas
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  <p className="text-[10px] font-bold text-slate-400 mt-3">
+                                    {stats.bimesterInsights.launchedCount} de {stats.totalPairsAll} notas lançadas neste bimestre
+                                  </p>
+                                </div>
+                              )}
                             </div>
                           </div>
                         </motion.div>
